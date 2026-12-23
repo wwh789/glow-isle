@@ -85,110 +85,115 @@ func bind_systems(
 
 
 func _build_3d_hero_model() -> void:
-	_shadow = StyleFactory.make_drop_shadow(0.56, 0.44)
+	_shadow = StyleFactory.make_drop_shadow(0.54, 0.44)
 	add_child(_shadow)
 
 	_visual = Node3D.new()
 	add_child(_visual)
 
-	var skin_mat := StyleFactory.make_cel_mat(Color("#f5d2b0"), 0.16)
+	# Palette matching reference Elvia hero: deep forest-emerald hair/cap + warm chestnut tunic
+	var skin_mat := StyleFactory.make_cel_mat(Color("#f4cfb0"), 0.16)
 	var face_mat := StyleFactory.make_textured_cel_mat(StyleFactory.get_hero_face_texture())
-	var hair_mat := StyleFactory.make_cel_mat(Color("#5d3e28"), 0.18)
-	var tunic_mat := StyleFactory.make_cel_mat(Color("#478c6c"), 0.25)
-	var cream_mat := StyleFactory.make_cel_mat(Color("#f4ebd0"), 0.18)
-	var scarf_mat := StyleFactory.make_cel_mat(Color("#d95944"), 0.24)
-	var pants_mat := StyleFactory.make_cel_mat(Color("#3f4e66"), 0.14)
-	var boot_mat := StyleFactory.make_cel_mat(Color("#6b462a"), 0.14)
-	var leather_mat := StyleFactory.make_cel_mat(Color("#7d5333"), 0.15)
-	var hat_mat := StyleFactory.make_cel_mat(Color("#e8c468"), 0.22)
-	var gold_mat := StyleFactory.make_cel_mat(Color("#f7ce4f"), 0.4, 0.35)
-	_flash_mats.append_array([skin_mat, hair_mat, tunic_mat, cream_mat, scarf_mat, pants_mat, boot_mat, hat_mat])
+	var hair_mat := StyleFactory.make_cel_mat(Color("#2a5440"), 0.22)
+	var cap_mat := StyleFactory.make_cel_mat(Color("#36664c"), 0.24)
+	var tunic_mat := StyleFactory.make_cel_mat(Color("#995833"), 0.24)
+	var vest_mat := StyleFactory.make_cel_mat(Color("#663c24"), 0.16)
+	var cream_mat := StyleFactory.make_cel_mat(Color("#f2e6cb"), 0.18)
+	var scarf_mat := StyleFactory.make_cel_mat(Color("#b84b36"), 0.22)
+	var pants_mat := StyleFactory.make_cel_mat(Color("#474238"), 0.14)
+	var boot_mat := StyleFactory.make_cel_mat(Color("#5c3a22"), 0.14)
+	var leather_mat := StyleFactory.make_cel_mat(Color("#4f321e"), 0.16)
+	var gold_mat := StyleFactory.make_cel_mat(Color("#ebc454"), 0.35, 0.35)
+	_flash_mats.append_array([skin_mat, hair_mat, cap_mat, tunic_mat, vest_mat, cream_mat, scarf_mat, pants_mat, boot_mat])
 
-	# Articulated 3D Legs
-	_left_leg = _make_leg(-0.16, pants_mat, boot_mat)
-	_right_leg = _make_leg(0.16, pants_mat, boot_mat)
+	# Smooth rounded 3D Legs
+	_left_leg = _make_leg(-0.14, pants_mat, boot_mat)
+	_right_leg = _make_leg(0.14, pants_mat, boot_mat)
 	_visual.add_child(_left_leg)
 	_visual.add_child(_right_leg)
 
-	# Articulated 3D Torso
+	# Smooth sculpted 3D Torso
 	_torso = Node3D.new()
-	_torso.position.y = 0.52
+	_torso.position.y = 0.50
 	_visual.add_child(_torso)
 
 	var skirt := CylinderMesh.new()
-	skirt.top_radius = 0.24; skirt.bottom_radius = 0.34; skirt.height = 0.24; skirt.radial_segments = 8
+	skirt.top_radius = 0.22; skirt.bottom_radius = 0.31; skirt.height = 0.24; skirt.radial_segments = 12
 	StyleFactory.add_mesh(_torso, skirt, tunic_mat, Vector3(0, 0.08, 0))
-	var chest := CylinderMesh.new()
-	chest.top_radius = 0.22; chest.bottom_radius = 0.25; chest.height = 0.44; chest.radial_segments = 8
-	StyleFactory.add_mesh(_torso, chest, tunic_mat, Vector3(0, 0.38, 0))
-	# Cream shirt lapel + belt + gold buckle
-	var lapel := BoxMesh.new()
-	lapel.size = Vector3(0.22, 0.18, 0.08)
-	StyleFactory.add_mesh(_torso, lapel, cream_mat, Vector3(0, 0.48, 0.2))
+	var chest := CapsuleMesh.new()
+	chest.radius = 0.22; chest.height = 0.54; chest.radial_segments = 12; chest.rings = 6
+	StyleFactory.add_mesh(_torso, chest, tunic_mat, Vector3(0, 0.36, 0), Vector3.ZERO, Vector3(1.04, 1.0, 0.88))
+	# Soft rounded shoulder mantle & leather belt
+	var mantle := SphereMesh.new()
+	mantle.radius = 0.27; mantle.height = 0.24; mantle.radial_segments = 12; mantle.rings = 6
+	StyleFactory.add_mesh(_torso, mantle, vest_mat, Vector3(0, 0.52, 0), Vector3.ZERO, Vector3(1.12, 0.72, 0.92))
 	var belt := CylinderMesh.new()
-	belt.top_radius = 0.26; belt.bottom_radius = 0.27; belt.height = 0.09; belt.radial_segments = 8
-	StyleFactory.add_mesh(_torso, belt, leather_mat, Vector3(0, 0.2, 0))
-	var buckle := BoxMesh.new()
-	buckle.size = Vector3(0.12, 0.1, 0.06)
-	StyleFactory.add_mesh(_torso, buckle, gold_mat, Vector3(0, 0.2, 0.26))
+	belt.top_radius = 0.245; belt.bottom_radius = 0.255; belt.height = 0.08; belt.radial_segments = 12
+	StyleFactory.add_mesh(_torso, belt, leather_mat, Vector3(0, 0.19, 0))
+	var buckle := SphereMesh.new()
+	buckle.radius = 0.06; buckle.height = 0.10; buckle.radial_segments = 8; buckle.rings = 4
+	StyleFactory.add_mesh(_torso, buckle, gold_mat, Vector3(0, 0.19, 0.24))
 
-	# Flowing Ghibli crimson adventurer scarf & fluttering tail
+	# Compact traveler cloak tail & collar
 	var collar := CylinderMesh.new()
-	collar.top_radius = 0.23; collar.bottom_radius = 0.26; collar.height = 0.11; collar.radial_segments = 8
-	StyleFactory.add_mesh(_torso, collar, scarf_mat, Vector3(0, 0.6, 0))
+	collar.top_radius = 0.20; collar.bottom_radius = 0.24; collar.height = 0.10; collar.radial_segments = 12
+	StyleFactory.add_mesh(_torso, collar, cream_mat, Vector3(0, 0.60, 0))
 	_scarf_tail = Node3D.new()
-	_scarf_tail.position = Vector3(0, 0.56, -0.22)
-	var tail_m := BoxMesh.new()
-	tail_m.size = Vector3(0.18, 0.44, 0.05)
-	StyleFactory.add_mesh(_scarf_tail, tail_m, scarf_mat, Vector3(0, -0.2, -0.08), Vector3(28, 0, -6))
+	_scarf_tail.position = Vector3(0, 0.54, -0.20)
+	var tail_m := CapsuleMesh.new()
+	tail_m.radius = 0.07; tail_m.height = 0.38; tail_m.radial_segments = 8; tail_m.rings = 4
+	StyleFactory.add_mesh(_scarf_tail, tail_m, scarf_mat, Vector3(0, -0.16, -0.07), Vector3(24, 0, -5), Vector3(1.3, 1.0, 0.45))
 	_torso.add_child(_scarf_tail)
 
-	# Leather arrow quiver on back (-Z)
+	# Compact leather backpack & angled arrow quiver on back (-Z)
+	var pack := CapsuleMesh.new()
+	pack.radius = 0.14; pack.height = 0.34; pack.radial_segments = 10; pack.rings = 4
+	StyleFactory.add_mesh(_torso, pack, vest_mat, Vector3(0.05, 0.34, -0.22), Vector3(0, 0, 0), Vector3(1.15, 1.0, 0.72))
 	var quiv := CylinderMesh.new()
-	quiv.top_radius = 0.11; quiv.bottom_radius = 0.09; quiv.height = 0.54; quiv.radial_segments = 6
-	StyleFactory.add_mesh(_torso, quiv, leather_mat, Vector3(-0.14, 0.36, -0.27), Vector3(8, 0, 22))
-	var fletch := BoxMesh.new()
-	fletch.size = Vector3(0.08, 0.14, 0.04)
-	StyleFactory.add_mesh(_torso, fletch, cream_mat, Vector3(-0.24, 0.65, -0.24), Vector3(8, 20, 22))
+	quiv.top_radius = 0.085; quiv.bottom_radius = 0.07; quiv.height = 0.52; quiv.radial_segments = 8
+	StyleFactory.add_mesh(_torso, quiv, leather_mat, Vector3(-0.14, 0.40, -0.25), Vector3(10, 0, 26))
+	var fletch := SphereMesh.new()
+	fletch.radius = 0.065; fletch.height = 0.14; fletch.radial_segments = 6; fletch.rings = 4
+	StyleFactory.add_mesh(_torso, fletch, cream_mat, Vector3(-0.25, 0.68, -0.22), Vector3(10, 20, 26))
 
-	# Articulated Arms
-	_left_arm = _make_arm(-0.32, tunic_mat, skin_mat)
-	_right_arm = _make_arm(0.32, tunic_mat, skin_mat)
+	# Smooth Articulated Arms
+	_left_arm = _make_arm(-0.29, tunic_mat, skin_mat)
+	_right_arm = _make_arm(0.29, tunic_mat, skin_mat)
 	_torso.add_child(_left_arm)
 	_torso.add_child(_right_arm)
 
 	# Build 4 Swappable 3D Weapons attached to hands
 	_build_weapons(leather_mat, gold_mat)
 
-	# 3D Head + Sculpted Hair + Wide Conical Straw Hat tilted back so face shines!
+	# Smooth Chibi Head + Sculpted Layered Forest-Green Hair & Soft Ranger Cap
 	var head_root := Node3D.new()
-	head_root.position = Vector3(0, 0.72, 0)
+	head_root.position = Vector3(0, 0.70, 0)
 	_torso.add_child(head_root)
 
 	var head := SphereMesh.new()
-	head.radius = 0.28; head.height = 0.54; head.radial_segments = 10; head.rings = 6
+	head.radius = 0.27; head.height = 0.52; head.radial_segments = 14; head.rings = 8
 	StyleFactory.add_mesh(head_root, head, skin_mat, Vector3(0, 0.18, 0))
 	var face_q := QuadMesh.new()
-	face_q.size = Vector2(0.35, 0.35)
-	StyleFactory.add_mesh(head_root, face_q, face_mat, Vector3(0, 0.18, 0.265), Vector3.ZERO, Vector3.ONE, false)
+	face_q.size = Vector2(0.32, 0.32)
+	StyleFactory.add_mesh(head_root, face_q, face_mat, Vector3(0, 0.17, 0.258), Vector3.ZERO, Vector3.ONE, false)
 
-	var hair_back := SphereMesh.new()
-	hair_back.radius = 0.31; hair_back.height = 0.48; hair_back.radial_segments = 8; hair_back.rings = 5
-	StyleFactory.add_mesh(head_root, hair_back, hair_mat, Vector3(0, 0.24, -0.06))
+	# Layered tousled forest-emerald hair tufts wrapping crown & back of head
+	var hair_main := SphereMesh.new()
+	hair_main.radius = 0.30; hair_main.height = 0.52; hair_main.radial_segments = 14; hair_main.rings = 8
+	StyleFactory.add_mesh(head_root, hair_main, hair_mat, Vector3(0, 0.23, -0.05), Vector3.ZERO, Vector3(1.04, 0.96, 1.04))
+	var tuft := SphereMesh.new()
+	tuft.radius = 0.14; tuft.height = 0.24; tuft.radial_segments = 8; tuft.rings = 5
+	StyleFactory.add_mesh(head_root, tuft, hair_mat, Vector3(-0.22, 0.18, 0.08), Vector3(0, 0, 18))
+	StyleFactory.add_mesh(head_root, tuft, hair_mat, Vector3(0.22, 0.18, 0.08), Vector3(0, 0, -18))
+	StyleFactory.add_mesh(head_root, tuft, hair_mat, Vector3(0.0, 0.16, -0.24), Vector3(-20, 0, 0), Vector3(1.25, 1.0, 0.9))
 
-	var hat := Node3D.new()
-	hat.position = Vector3(0, 0.4, -0.04)
-	hat.rotation_degrees.x = -14.0
-	var brim := CylinderMesh.new()
-	brim.top_radius = 0.28; brim.bottom_radius = 0.56; brim.height = 0.08; brim.radial_segments = 10
-	StyleFactory.add_mesh(hat, brim, hat_mat, Vector3.ZERO)
-	var crown := CylinderMesh.new()
-	crown.top_radius = 0.17; crown.bottom_radius = 0.29; crown.height = 0.26; crown.radial_segments = 10
-	StyleFactory.add_mesh(hat, crown, hat_mat, Vector3(0, 0.15, 0))
-	var band := CylinderMesh.new()
-	band.top_radius = 0.295; band.bottom_radius = 0.31; band.height = 0.07; band.radial_segments = 10
-	StyleFactory.add_mesh(hat, band, scarf_mat, Vector3(0, 0.06, 0))
-	head_root.add_child(hat)
+	# Soft sculpted ranger beret/hood cap (smooth dome silhouette matching reference!)
+	var cap := SphereMesh.new()
+	cap.radius = 0.31; cap.height = 0.36; cap.radial_segments = 14; cap.rings = 7
+	StyleFactory.add_mesh(head_root, cap, cap_mat, Vector3(0, 0.33, -0.05), Vector3(-14, 0, 0), Vector3(1.08, 0.84, 1.12))
+	var cap_tail := CapsuleMesh.new()
+	cap_tail.radius = 0.10; cap_tail.height = 0.28; cap_tail.radial_segments = 8; cap_tail.rings = 4
+	StyleFactory.add_mesh(head_root, cap_tail, cap_mat, Vector3(0.02, 0.30, -0.28), Vector3(58, 0, 12))
 
 	# Glowing bow charge indicator ring under hero feet
 	_charge_ring = MeshInstance3D.new()
@@ -210,25 +215,25 @@ func _build_3d_hero_model() -> void:
 
 func _make_leg(x_off: float, pants_mat: Material, boot_mat: Material) -> Node3D:
 	var pivot := Node3D.new()
-	pivot.position = Vector3(x_off, 0.52, 0)
-	var thigh := CylinderMesh.new()
-	thigh.top_radius = 0.1; thigh.bottom_radius = 0.09; thigh.height = 0.32; thigh.radial_segments = 6
-	StyleFactory.add_mesh(pivot, thigh, pants_mat, Vector3(0, -0.18, 0))
-	var boot := BoxMesh.new()
-	boot.size = Vector3(0.18, 0.2, 0.28)
-	StyleFactory.add_mesh(pivot, boot, boot_mat, Vector3(0, -0.42, 0.05))
+	pivot.position = Vector3(x_off, 0.50, 0)
+	var thigh := CapsuleMesh.new()
+	thigh.radius = 0.088; thigh.height = 0.32; thigh.radial_segments = 10; thigh.rings = 4
+	StyleFactory.add_mesh(pivot, thigh, pants_mat, Vector3(0, -0.16, 0))
+	var boot := CapsuleMesh.new()
+	boot.radius = 0.095; boot.height = 0.24; boot.radial_segments = 10; boot.rings = 4
+	StyleFactory.add_mesh(pivot, boot, boot_mat, Vector3(0, -0.39, 0.03), Vector3(82, 0, 0), Vector3(0.95, 1.0, 0.92))
 	return pivot
 
 
 func _make_arm(x_off: float, sleeve_mat: Material, skin_mat: Material) -> Node3D:
 	var pivot := Node3D.new()
-	pivot.position = Vector3(x_off, 0.52, 0)
-	var sleeve := CylinderMesh.new()
-	sleeve.top_radius = 0.085; sleeve.bottom_radius = 0.095; sleeve.height = 0.34; sleeve.radial_segments = 6
-	StyleFactory.add_mesh(pivot, sleeve, sleeve_mat, Vector3(0, -0.18, 0))
+	pivot.position = Vector3(x_off, 0.50, 0)
+	var sleeve := CapsuleMesh.new()
+	sleeve.radius = 0.078; sleeve.height = 0.34; sleeve.radial_segments = 10; sleeve.rings = 4
+	StyleFactory.add_mesh(pivot, sleeve, sleeve_mat, Vector3(0, -0.17, 0))
 	var hand := SphereMesh.new()
-	hand.radius = 0.085; hand.height = 0.16; hand.radial_segments = 6; hand.rings = 4
-	StyleFactory.add_mesh(pivot, hand, skin_mat, Vector3(0, -0.36, 0.02))
+	hand.radius = 0.076; hand.height = 0.15; hand.radial_segments = 10; hand.rings = 5
+	StyleFactory.add_mesh(pivot, hand, skin_mat, Vector3(0, -0.35, 0.02))
 	return pivot
 
 

@@ -4,7 +4,7 @@ extends Control
 ## 1:1 Circular Minimap showing terrain biomes, country dirt road, Elvia Town,
 ## enemy red dots, player directional arrow, and golden rim waypoint indicator.
 
-const MAP_RADIUS := 70.0
+const MAP_RADIUS := 54.0
 const VIEW_RANGE := 46.0
 
 var player_pos: Vector3 = Vector3.ZERO
@@ -13,7 +13,7 @@ var enemies_ref: Array = []
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(MAP_RADIUS * 2.0 + 12.0, MAP_RADIUS * 2.0 + 12.0)
+	custom_minimum_size = Vector2(MAP_RADIUS * 2.0 + 10.0, MAP_RADIUS * 2.0 + 10.0)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
@@ -28,26 +28,28 @@ func _draw() -> void:
 	var c := size * 0.5
 	var r := MAP_RADIUS
 
-	# Outer warm wood/brass circular frame + subtle meadow backdrop
-	draw_circle(c, r + 4.5, Color("#574630"))
-	draw_circle(c, r + 2.0, Color("#e8d9b2"))
-	draw_circle(c, r, Color("#88b058"))
+	# Sleek muted dark olive circular frame matching Elvia reference
+	draw_circle(c, r + 3.0, Color(0.14, 0.18, 0.15, 0.85))
+	draw_circle(c, r + 1.2, Color(0.75, 0.78, 0.64, 0.55))
+	draw_circle(c, r, Color("#496e52"))
 
-	# Draw woodland green tint & Elvia Town plaza dot in radar coordinates
+	# Draw sunlit meadow core & woodland shade in radar coordinates
 	var to_radar := func(wx: float, wz: float) -> Vector2:
 		var rel := Vector2(wx - player_pos.x, wz - player_pos.z) / VIEW_RANGE
 		return c + rel * r
 
+	draw_circle(c, r * 0.76, Color(0.45, 0.62, 0.42, 0.55))
+
 	var wood_p: Vector2 = to_radar.call(WorldMath.WOODLAND_CENTER.x, WorldMath.WOODLAND_CENTER.y)
-	_draw_clipped_circle(c, r, wood_p, 22.0 / VIEW_RANGE * r, Color(0.24, 0.42, 0.30, 0.58))
+	_draw_clipped_circle(c, r, wood_p, 22.0 / VIEW_RANGE * r, Color(0.14, 0.25, 0.18, 0.62))
 
 	var glade_p: Vector2 = to_radar.call(WorldMath.BEE_GLADE_CENTER.x, WorldMath.BEE_GLADE_CENTER.y)
-	_draw_clipped_circle(c, r, glade_p, 16.0 / VIEW_RANGE * r, Color(0.84, 0.87, 0.42, 0.45))
+	_draw_clipped_circle(c, r, glade_p, 16.0 / VIEW_RANGE * r, Color(0.68, 0.75, 0.40, 0.42))
 
-	# Draw country dirt roads inside circular radar
-	_draw_clipped_polyline(c, r, WorldMath.MAIN_ROAD, to_radar, Color("#e0cfa0"), 4.2)
-	_draw_clipped_polyline(c, r, WorldMath.GLADE_ROAD, to_radar, Color("#d8c696"), 2.8)
-	_draw_clipped_polyline(c, r, WorldMath.FOREST_TRAIL, to_radar, Color("#c7ba8b"), 2.4)
+	# Draw soft country dirt roads inside circular radar
+	_draw_clipped_polyline(c, r, WorldMath.MAIN_ROAD, to_radar, Color(0.84, 0.79, 0.62, 0.78), 3.2)
+	_draw_clipped_polyline(c, r, WorldMath.GLADE_ROAD, to_radar, Color(0.80, 0.75, 0.58, 0.65), 2.2)
+	_draw_clipped_polyline(c, r, WorldMath.FOREST_TRAIL, to_radar, Color(0.72, 0.68, 0.52, 0.55), 2.0)
 
 	# Elvia Town plaza marker (golden square/circle or rim directional arrow if outside radar)
 	var town_p: Vector2 = to_radar.call(WorldMath.TOWN_CENTER.x, WorldMath.TOWN_CENTER.y)

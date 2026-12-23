@@ -116,6 +116,10 @@ static func is_in_town(x: float, z: float) -> bool:
 	return Vector2(x, z).distance_to(TOWN_CENTER) < 17.0
 
 
+const HEIGHT_MIN := -4.0
+const HEIGHT_RANGE := 8.0
+
+
 static func generate_splat_texture(tex_size: int = 256) -> ImageTexture:
 	var img := Image.create(tex_size, tex_size, false, Image.FORMAT_RGBA8)
 	for py in tex_size:
@@ -126,4 +130,18 @@ static func generate_splat_texture(tex_size: int = 256) -> ImageTexture:
 			var g := get_plaza_factor(wx, wz)
 			var b := get_woodland_factor(wx, wz)
 			img.set_pixel(px, py, Color(r, g, b, 1.0))
+	return ImageTexture.create_from_image(img)
+
+
+static func generate_height_texture(tex_size: int = 256) -> ImageTexture:
+	# R = smooth normalized height over [HEIGHT_MIN, HEIGHT_MIN + HEIGHT_RANGE], G/B = terrain normal XZ
+	var img := Image.create(tex_size, tex_size, false, Image.FORMAT_RGBA8)
+	for py in tex_size:
+		var wz := (float(py) / float(tex_size - 1)) * WORLD_SIZE - HALF_SIZE
+		for px in tex_size:
+			var wx := (float(px) / float(tex_size - 1)) * WORLD_SIZE - HALF_SIZE
+			var h := get_height(wx, wz)
+			var hn := clampf((h - HEIGHT_MIN) / HEIGHT_RANGE, 0.0, 1.0)
+			var n := get_normal(wx, wz)
+			img.set_pixel(px, py, Color(hn, n.x * 0.5 + 0.5, n.z * 0.5 + 0.5, 1.0))
 	return ImageTexture.create_from_image(img)

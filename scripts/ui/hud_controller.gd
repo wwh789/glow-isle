@@ -136,6 +136,14 @@ func update_hud(delta: float, player_pos: Vector3, player_dir: Vector3, enemies:
 		_toast_active_timer = 3.2
 
 
+func _style_shadow_label(lbl: Label, col: Color, fsize: int) -> void:
+	lbl.add_theme_font_size_override("font_size", fsize)
+	lbl.add_theme_color_override("font_color", col)
+	lbl.add_theme_color_override("font_shadow_color", Color(0.08, 0.14, 0.10, 0.78))
+	lbl.add_theme_constant_override("shadow_offset_x", 1)
+	lbl.add_theme_constant_override("shadow_offset_y", 1)
+
+
 func _build_top_left() -> void:
 	var col := VBoxContainer.new()
 	col.position = Vector2(18, 16)
@@ -145,66 +153,72 @@ func _build_top_left() -> void:
 
 	var top_row := HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 10)
+	top_row.alignment = BoxContainer.ALIGNMENT_BEGIN
 	col.add_child(top_row)
 
-	# Circular Level Crest
+	# Sleek compact charcoal Level Crest ('1' matching reference screenshot!)
+	var lv_wrap := VBoxContainer.new()
+	lv_wrap.alignment = BoxContainer.ALIGNMENT_BEGIN
 	var lv_circle := PanelContainer.new()
-	lv_circle.custom_minimum_size = Vector2(54, 54)
-	lv_circle.add_theme_stylebox_override("panel", UiTheme.make_box(Color("#323a32"), Color("#e8c96b"), 27, 2, 4, 4))
+	lv_circle.custom_minimum_size = Vector2(34, 34)
+	lv_circle.add_theme_stylebox_override("panel", UiTheme.make_box(Color(0.11, 0.14, 0.13, 0.88), Color(0.86, 0.84, 0.72, 0.65), 17, 1, 2, 2))
 	_lv_label = Label.new()
-	_lv_label.text = "Lv.1"
+	_lv_label.text = "1"
 	_lv_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_lv_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_lv_label.add_theme_font_size_override("font_size", 15)
-	_lv_label.add_theme_color_override("font_color", Color("#ffe99c"))
+	_lv_label.add_theme_color_override("font_color", Color("#f8f3e4"))
 	lv_circle.add_child(_lv_label)
-	top_row.add_child(lv_circle)
+	lv_wrap.add_child(lv_circle)
+	top_row.add_child(lv_wrap)
 
-	# HP / MP / Thin Gold XP / Gold Stack
+	# Frameless ultra-slim HP / MP / XP lines with floating numbers beside them (1:1 reference!)
 	var bars := VBoxContainer.new()
 	bars.add_theme_constant_override("separation", 4)
 	top_row.add_child(bars)
 
-	var hp_holder := _make_bar(210, 17, Color("#d94841"), "106 / 106")
+	var hp_holder := _make_slim_bar(156, 7, Color("#db5b52"), "106 / 106", 13, Color("#fffaf0"))
 	_hp_fill = hp_holder["fill"]
 	_hp_text = hp_holder["label"]
 	bars.add_child(hp_holder["root"])
 
-	var mp_holder := _make_bar(192, 14, Color("#3aa8cf"), "47 / 47")
+	var mp_holder := _make_slim_bar(156, 5, Color("#5ebdca"), "47 / 47", 11, Color("#dff4f8"))
 	_mp_fill = mp_holder["fill"]
 	_mp_text = mp_holder["label"]
 	bars.add_child(mp_holder["root"])
 
-	# Ultra-thin Golden XP strip
+	# Hairline XP bar + compact floating gold badge on the right (like reference!)
+	var bottom_meta := HBoxContainer.new()
+	bottom_meta.add_theme_constant_override("separation", 10)
+	bottom_meta.alignment = BoxContainer.ALIGNMENT_CENTER
+
 	var xp_bg := Control.new()
-	xp_bg.custom_minimum_size = Vector2(210, 5)
+	xp_bg.custom_minimum_size = Vector2(156, 4)
+	xp_bg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var xp_back := ColorRect.new()
-	xp_back.color = Color(0.1, 0.12, 0.12, 0.72)
+	xp_back.color = Color(0.10, 0.15, 0.13, 0.55)
 	xp_back.set_anchors_preset(Control.PRESET_FULL_RECT)
 	xp_bg.add_child(xp_back)
 	_xp_fill = ColorRect.new()
-	_xp_fill.color = Color("#f5d158")
-	_xp_fill.size = Vector2(0, 5)
+	_xp_fill.color = Color("#e8c864")
+	_xp_fill.size = Vector2(0, 4)
 	xp_bg.add_child(_xp_fill)
-	bars.add_child(xp_bg)
+	bottom_meta.add_child(xp_bg)
 
-	# Gold Pill
 	var gold_panel := PanelContainer.new()
-	gold_panel.add_theme_stylebox_override("panel", UiTheme.make_dark_frosted_card(10, 3))
+	gold_panel.add_theme_stylebox_override("panel", UiTheme.make_box(Color(0.12, 0.16, 0.14, 0.68), Color(0.72, 0.72, 0.58, 0.30), 4, 1, 7, 2))
 	_gold_label = Label.new()
-	_gold_label.text = "🪙 金币 4"
-	_gold_label.add_theme_font_size_override("font_size", 13)
-	_gold_label.add_theme_color_override("font_color", Color("#ffe27a"))
+	_gold_label.text = "🪙 4   ✦ 1"
+	_style_shadow_label(_gold_label, Color("#f7e79c"), 11)
 	gold_panel.add_child(_gold_label)
-	var gold_wrap := HBoxContainer.new()
-	gold_wrap.add_child(gold_panel)
-	bars.add_child(gold_wrap)
+	bottom_meta.add_child(gold_panel)
+	bars.add_child(bottom_meta)
 
 	# Conditional First-Time Alert Tutorial Card (exact GDD copy!)
 	_tutorial_card = PanelContainer.new()
 	_tutorial_card.visible = false
 	_tutorial_card.custom_minimum_size = Vector2(315, 0)
-	_tutorial_card.add_theme_stylebox_override("panel", UiTheme.make_box(Color(0.13, 0.14, 0.16, 0.88), Color("#e64a3e"), 8, 2, 12, 8))
+	_tutorial_card.add_theme_stylebox_override("panel", UiTheme.make_box(Color(0.13, 0.15, 0.16, 0.86), Color("#e64a3e"), 8, 2, 12, 8))
 	var t_row := HBoxContainer.new()
 	t_row.add_theme_constant_override("separation", 8)
 	var t_lbl := Label.new()
@@ -223,97 +237,104 @@ func _build_top_left() -> void:
 	col.add_child(_tutorial_card)
 
 
-func _make_bar(w: int, h: int, fill_col: Color, init_txt: String) -> Dictionary:
-	var root := Control.new()
-	root.custom_minimum_size = Vector2(w, h)
+func _make_slim_bar(w: int, h: int, fill_col: Color, init_txt: String, font_sz: int, txt_col: Color) -> Dictionary:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.alignment = BoxContainer.ALIGNMENT_BEGIN
+
+	var track_wrap := CenterContainer.new()
+	var track := Control.new()
+	track.custom_minimum_size = Vector2(w, h)
 	var bg := ColorRect.new()
-	bg.color = Color(0.12, 0.14, 0.14, 0.8)
+	bg.color = Color(0.10, 0.16, 0.14, 0.56)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.add_child(bg)
+	track.add_child(bg)
 
 	var fill := ColorRect.new()
 	fill.color = fill_col
-	fill.position = Vector2(1, 1)
-	fill.size = Vector2(w - 2, h - 2)
-	root.add_child(fill)
+	fill.position = Vector2(0, 0)
+	fill.size = Vector2(w, h)
+	track.add_child(fill)
+	track_wrap.add_child(track)
+	row.add_child(track_wrap)
 
 	var lbl := Label.new()
 	lbl.text = init_txt
-	lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", 11 if h <= 15 else 12)
-	lbl.add_theme_color_override("font_color", Color.WHITE)
-	root.add_child(lbl)
+	_style_shadow_label(lbl, txt_col, font_sz)
+	row.add_child(lbl)
 
-	return {"root": root, "fill": fill, "label": lbl}
+	return {"root": row, "fill": fill, "label": lbl}
 
 
 func _build_top_right() -> void:
 	var col := VBoxContainer.new()
 	col.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	col.offset_left = -228
+	col.offset_left = -246
 	col.offset_right = -16
 	col.offset_top = 14
-	col.offset_bottom = 360
+	col.offset_bottom = 340
 	col.alignment = BoxContainer.ALIGNMENT_BEGIN
 	col.add_theme_constant_override("separation", 6)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(col)
 
-	var map_center := CenterContainer.new()
-	map_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	minimap = MinimapWidget.new()
-	map_center.add_child(minimap)
-	col.add_child(map_center)
+	# Right-aligned circular minimap + floating clock (no heavy black box, exact reference look!)
+	var top_align := HBoxContainer.new()
+	top_align.alignment = BoxContainer.ALIGNMENT_END
+	top_align.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var map_col := VBoxContainer.new()
+	map_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	map_col.add_theme_constant_override("separation", 2)
+	map_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	# Date & Clock Pill (☀ 1日 15:30)
-	var clock_card := PanelContainer.new()
-	clock_card.add_theme_stylebox_override("panel", UiTheme.make_dark_frosted_card(10, 4))
-	var cbox := VBoxContainer.new()
-	cbox.add_theme_constant_override("separation", 1)
+	minimap = MinimapWidget.new()
+	map_col.add_child(minimap)
+
 	_clock_label = Label.new()
-	_clock_label.text = "☀ 1日 15:30"
+	_clock_label.text = "春 1日  15:30"
 	_clock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_clock_label.add_theme_font_size_override("font_size", 13)
-	_clock_label.add_theme_color_override("font_color", Color("#ffebb0"))
-	cbox.add_child(_clock_label)
+	_style_shadow_label(_clock_label, Color("#faf6e8"), 13)
+	map_col.add_child(_clock_label)
+
 	_zone_label = Label.new()
 	_zone_label.text = "新手暖阳草甸"
 	_zone_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_zone_label.add_theme_font_size_override("font_size", 11)
-	_zone_label.add_theme_color_override("font_color", Color("#cde8be"))
-	cbox.add_child(_zone_label)
-	clock_card.add_child(cbox)
-	col.add_child(clock_card)
+	_style_shadow_label(_zone_label, Color("#e4f0cf"), 11)
+	map_col.add_child(_zone_label)
 
-	# Warm Parchment Commission Tracker Card
+	top_align.add_child(map_col)
+	col.add_child(top_align)
+
+	# Torn-edge handmade apricot parchment scroll card (PainterlyTextures!)
 	var quest_card := PanelContainer.new()
-	quest_card.add_theme_stylebox_override("panel", UiTheme.make_parchment_card(10, 8))
-	var qwrap := VBoxContainer.new()
-	qwrap.add_theme_constant_override("separation", 4)
-	var qhdr := Label.new()
-	qhdr.text = "委托追踪"
-	qhdr.add_theme_font_size_override("font_size", 13)
-	qhdr.add_theme_color_override("font_color", Color("#5e4120"))
-	qwrap.add_child(qhdr)
+	var sb_tex := StyleBoxTexture.new()
+	sb_tex.texture = PainterlyTextures.get_parchment_card_texture()
+	sb_tex.texture_margin_left = 18.0
+	sb_tex.texture_margin_right = 18.0
+	sb_tex.texture_margin_top = 12.0
+	sb_tex.texture_margin_bottom = 12.0
+	sb_tex.content_margin_left = 18.0
+	sb_tex.content_margin_right = 18.0
+	sb_tex.content_margin_top = 12.0
+	sb_tex.content_margin_bottom = 12.0
+	quest_card.add_theme_stylebox_override("panel", sb_tex)
+	quest_card.custom_minimum_size = Vector2(226, 78)
 
 	_quest_list_box = VBoxContainer.new()
-	_quest_list_box.add_theme_constant_override("separation", 4)
-	qwrap.add_child(_quest_list_box)
-	quest_card.add_child(qwrap)
+	_quest_list_box.add_theme_constant_override("separation", 5)
+	quest_card.add_child(_quest_list_box)
 	col.add_child(quest_card)
 
 
 func _build_bottom_left() -> void:
 	var wrap := VBoxContainer.new()
 	wrap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	wrap.offset_left = 18
-	wrap.offset_right = 640
-	wrap.offset_top = -220
-	wrap.offset_bottom = -16
+	wrap.offset_left = 16
+	wrap.offset_right = 620
+	wrap.offset_top = -200
+	wrap.offset_bottom = -12
 	wrap.alignment = BoxContainer.ALIGNMENT_END
-	wrap.add_theme_constant_override("separation", 8)
+	wrap.add_theme_constant_override("separation", 6)
 	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(wrap)
 
@@ -324,18 +345,19 @@ func _build_bottom_left() -> void:
 	wrap.add_child(_pickup_box)
 
 	var bar := HBoxContainer.new()
-	bar.add_theme_constant_override("separation", 12)
+	bar.add_theme_constant_override("separation", 10)
 	bar.alignment = BoxContainer.ALIGNMENT_BEGIN
 	wrap.add_child(bar)
 
-	# 4 Warm-Brown Square Weapon/Tool Slots (1-4)
+	# 4 Sleek Dark Rounded-Square Weapon/Tool Slots (1-4)
 	var w_group := HBoxContainer.new()
 	w_group.add_theme_constant_override("separation", 5)
 	for slot in [1, 2, 3, 4]:
 		var info: Dictionary = GameState.WEAPON_SLOTS[slot]
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(48, 48)
+		btn.custom_minimum_size = Vector2(40, 40)
 		btn.text = "%d\n%s" % [slot, String(info["short"])]
+		btn.add_theme_font_size_override("font_size", 11)
 		btn.tooltip_text = "%s：%s" % [String(info["name"]), String(info["desc"])]
 		var s_copy: int = slot
 		btn.pressed.connect(func():
@@ -346,9 +368,9 @@ func _build_bottom_left() -> void:
 		_weapon_btns[slot] = btn
 	bar.add_child(w_group)
 
-	# 4 Circular Active Skill Slots (Q / E / G / R)
+	# 4 Minimal Translucent Circular Active Skill Slots (Q / E / G / R)
 	var s_group := HBoxContainer.new()
-	s_group.add_theme_constant_override("separation", 7)
+	s_group.add_theme_constant_override("separation", 6)
 	var skill_meta := [
 		["Q", "多重"],
 		["E", "后跃"],
@@ -359,20 +381,20 @@ func _build_bottom_left() -> void:
 		var k: String = sm[0]
 		var title: String = sm[1]
 		var p := PanelContainer.new()
-		p.custom_minimum_size = Vector2(48, 48)
-		p.add_theme_stylebox_override("panel", UiTheme.make_box(Color("#26352e"), Color("#a6cf6b"), 24, 2, 2, 2))
+		p.custom_minimum_size = Vector2(40, 40)
+		p.add_theme_stylebox_override("panel", UiTheme.make_box(Color(0.14, 0.18, 0.16, 0.72), Color(0.84, 0.86, 0.68, 0.38), 20, 1, 2, 2))
 		var vb := VBoxContainer.new()
 		vb.alignment = BoxContainer.ALIGNMENT_CENTER
 		vb.add_theme_constant_override("separation", 0)
 		var l1 := Label.new()
 		l1.text = k
 		l1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l1.add_theme_font_size_override("font_size", 11)
-		l1.add_theme_color_override("font_color", Color("#ffe994"))
+		l1.add_theme_font_size_override("font_size", 10)
+		l1.add_theme_color_override("font_color", Color("#f2e4a0"))
 		var l2 := Label.new()
 		l2.text = title
 		l2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l2.add_theme_font_size_override("font_size", 10)
+		l2.add_theme_font_size_override("font_size", 9)
 		vb.add_child(l1)
 		vb.add_child(l2)
 		p.add_child(vb)
@@ -381,7 +403,7 @@ func _build_bottom_left() -> void:
 		cd_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
 		cd_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		cd_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		cd_lbl.add_theme_font_size_override("font_size", 13)
+		cd_lbl.add_theme_font_size_override("font_size", 12)
 		cd_lbl.add_theme_color_override("font_color", Color("#ffd66b"))
 		p.add_child(cd_lbl)
 
@@ -389,47 +411,51 @@ func _build_bottom_left() -> void:
 		_skill_nodes[k] = {"panel": p, "cd_lbl": cd_lbl, "vb": vb}
 	bar.add_child(s_group)
 
-	# 2 Consumable Slots (Red Potion [F] + Berry)
+	# 2 Slim Consumable Slots (Red Potion [F] + Berry)
 	var c_group := HBoxContainer.new()
 	c_group.add_theme_constant_override("separation", 5)
 
 	var pot_btn := Button.new()
-	pot_btn.custom_minimum_size = Vector2(54, 48)
+	pot_btn.custom_minimum_size = Vector2(46, 40)
 	pot_btn.tooltip_text = "按 F 饮用活力红药水（回复 45 HP）"
+	pot_btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color(0.16, 0.17, 0.15, 0.72), Color(0.86, 0.44, 0.40, 0.48), 8, 1, 2, 2))
 	pot_btn.pressed.connect(func(): GameState.use_red_potion())
 	var pot_v := VBoxContainer.new()
 	pot_v.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pot_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	pot_v.add_theme_constant_override("separation", 0)
 	var pot_t := Label.new()
 	pot_t.text = "红药 F"
 	pot_t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pot_t.add_theme_font_size_override("font_size", 11)
-	pot_t.add_theme_color_override("font_color", Color("#ff8a8a"))
+	pot_t.add_theme_font_size_override("font_size", 10)
+	pot_t.add_theme_color_override("font_color", Color("#ff8f8a"))
 	_potion_count_lbl = Label.new()
 	_potion_count_lbl.text = "×3"
 	_potion_count_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_potion_count_lbl.add_theme_font_size_override("font_size", 12)
+	_potion_count_lbl.add_theme_font_size_override("font_size", 11)
 	pot_v.add_child(pot_t)
 	pot_v.add_child(_potion_count_lbl)
 	pot_btn.add_child(pot_v)
 	c_group.add_child(pot_btn)
 
 	var ber_btn := Button.new()
-	ber_btn.custom_minimum_size = Vector2(54, 48)
+	ber_btn.custom_minimum_size = Vector2(44, 40)
 	ber_btn.tooltip_text = "点击食用林间甜莓（回复 18 HP）"
+	ber_btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color(0.16, 0.17, 0.15, 0.68), Color(0.76, 0.72, 0.56, 0.32), 8, 1, 2, 2))
 	ber_btn.pressed.connect(func(): GameState.use_berry())
 	var ber_v := VBoxContainer.new()
 	ber_v.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ber_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	ber_v.add_theme_constant_override("separation", 0)
 	var ber_t := Label.new()
 	ber_t.text = "甜莓"
 	ber_t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ber_t.add_theme_font_size_override("font_size", 11)
-	ber_t.add_theme_color_override("font_color", Color("#ff9cb0"))
+	ber_t.add_theme_font_size_override("font_size", 10)
+	ber_t.add_theme_color_override("font_color", Color("#ffadc0"))
 	_berry_count_lbl = Label.new()
 	_berry_count_lbl.text = "×0"
 	_berry_count_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_berry_count_lbl.add_theme_font_size_override("font_size", 12)
+	_berry_count_lbl.add_theme_font_size_override("font_size", 11)
 	ber_v.add_child(ber_t)
 	ber_v.add_child(_berry_count_lbl)
 	ber_btn.add_child(ber_v)
@@ -441,12 +467,12 @@ func _build_bottom_left() -> void:
 func _build_bottom_right() -> void:
 	var row := HBoxContainer.new()
 	row.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	row.offset_left = -360
-	row.offset_right = -16
-	row.offset_top = -62
-	row.offset_bottom = -16
+	row.offset_left = -310
+	row.offset_right = -14
+	row.offset_top = -52
+	row.offset_bottom = -12
 	row.alignment = BoxContainer.ALIGNMENT_END
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 5)
 	add_child(row)
 
 	var sys_items := [
@@ -462,9 +488,10 @@ func _build_bottom_right() -> void:
 		var key_lbl: String = item[1]
 		var name_lbl: String = item[2]
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(52, 44)
-		btn.text = "%s\n[%s]" % [name_lbl, key_lbl]
-		btn.add_theme_font_size_override("font_size", 11)
+		btn.custom_minimum_size = Vector2(44, 38)
+		btn.text = "%s\n%s" % [name_lbl, key_lbl]
+		btn.add_theme_font_size_override("font_size", 10)
+		btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color(0.14, 0.17, 0.14, 0.68), Color(0.84, 0.80, 0.62, 0.30), 8, 1, 2, 2))
 		btn.pressed.connect(func():
 			AudioSynth.play_ui_click()
 			panel_requested.emit(pid)
@@ -475,25 +502,25 @@ func _build_bottom_right() -> void:
 func _build_bottom_center_toast() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	center.offset_top = -142
-	center.offset_bottom = -78
+	center.offset_top = -126
+	center.offset_bottom = -68
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
 
 	_toast_card = PanelContainer.new()
 	_toast_card.visible = false
-	_toast_card.custom_minimum_size = Vector2(360, 52)
-	_toast_card.add_theme_stylebox_override("panel", UiTheme.make_box(Color(0.11, 0.13, 0.15, 0.88), Color("#f0d068"), 10, 2, 16, 8))
+	_toast_card.custom_minimum_size = Vector2(340, 48)
+	_toast_card.add_theme_stylebox_override("panel", UiTheme.make_box(Color(0.11, 0.14, 0.14, 0.82), Color("#e6cb6e"), 10, 1, 16, 7))
 	var vb := VBoxContainer.new()
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_theme_constant_override("separation", 2)
 	_toast_title = Label.new()
 	_toast_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_toast_title.add_theme_font_size_override("font_size", 15)
+	_toast_title.add_theme_font_size_override("font_size", 14)
 	_toast_title.add_theme_color_override("font_color", Color("#ffefc2"))
 	_toast_sub = Label.new()
 	_toast_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_toast_sub.add_theme_font_size_override("font_size", 12)
+	_toast_sub.add_theme_font_size_override("font_size", 11)
 	_toast_sub.add_theme_color_override("font_color", Color("#d2e8c8"))
 	vb.add_child(_toast_title)
 	vb.add_child(_toast_sub)
@@ -502,16 +529,16 @@ func _build_bottom_center_toast() -> void:
 
 
 func _refresh_stats() -> void:
-	_lv_label.text = "Lv.%d" % GameState.level
+	_lv_label.text = "%d" % GameState.level
 	var max_h := GameState.get_max_hp()
 	var max_m := GameState.get_max_mp()
 	var next_x := GameState.get_exp_to_next()
-	_hp_fill.size.x = 208.0 * clampf(GameState.hp / float(max_h), 0.0, 1.0)
+	_hp_fill.size.x = 156.0 * clampf(GameState.hp / float(max_h), 0.0, 1.0)
 	_hp_text.text = "%d / %d" % [ceili(GameState.hp), max_h]
-	_mp_fill.size.x = 190.0 * clampf(GameState.mp / float(max_m), 0.0, 1.0)
+	_mp_fill.size.x = 156.0 * clampf(GameState.mp / float(max_m), 0.0, 1.0)
 	_mp_text.text = "%d / %d" % [floori(GameState.mp), max_m]
-	_xp_fill.size.x = 210.0 * clampf(float(GameState.xp) / float(maxi(1, next_x)), 0.0, 1.0)
-	_gold_label.text = "🪙 金币 %d   ✦ 天赋点 %d" % [GameState.gold, GameState.talent_points]
+	_xp_fill.size.x = 156.0 * clampf(float(GameState.xp) / float(maxi(1, next_x)), 0.0, 1.0)
+	_gold_label.text = "🪙 %d   ✦ %d" % [GameState.gold, GameState.talent_points]
 
 
 func _refresh_inventory() -> void:
@@ -523,9 +550,9 @@ func _refresh_weapons(active_slot: int) -> void:
 	for slot in _weapon_btns.keys():
 		var btn: Button = _weapon_btns[slot]
 		if int(slot) == active_slot:
-			btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color("#543f26"), Color("#ffe073"), 7, 2, 4, 4))
+			btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color(0.32, 0.25, 0.16, 0.88), Color("#f5d76e"), 8, 2, 2, 2))
 		else:
-			btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color(0.24, 0.19, 0.14, 0.88), Color(0.58, 0.48, 0.34, 0.78), 7, 1, 4, 4))
+			btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color(0.14, 0.17, 0.14, 0.70), Color(0.76, 0.74, 0.58, 0.30), 8, 1, 2, 2))
 
 
 func _refresh_skills() -> void:
@@ -533,7 +560,8 @@ func _refresh_skills() -> void:
 
 
 func _refresh_clock() -> void:
-	_clock_label.text = GameState.get_formatted_clock()
+	var raw := GameState.get_formatted_clock()
+	_clock_label.text = "春 " + raw.replace("☀ ", "").replace("🌅 ", "").replace("🌙 ", "")
 
 
 func _refresh_quests() -> void:
@@ -542,29 +570,41 @@ func _refresh_quests() -> void:
 
 	var shown := 0
 	for qid in GameState.active_quests.keys():
-		if shown >= 3:
+		if shown >= 2:
 			break
 		var q: Dictionary = GameState.active_quests[qid]
 		var tpl: Dictionary = GameState.QUEST_TEMPLATES[qid]
-		var icon := "🚩" if tpl["kind"] == "main" else "📜"
+		var is_main := String(tpl["kind"]) == "main"
+		var icon := "🚩" if is_main else "📜"
 		var prog := int(q["progress"])
 		var req := int(tpl["required"])
 		var suffix := " (%d/%d)" % [prog, req] if req > 1 else ""
 		var done_tag := " [可交付]" if prog >= req and not bool(tpl["auto_complete"]) else ""
 
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
 		var lbl := Label.new()
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lbl.text = "%s %s%s%s" % [icon, String(tpl["title"]), suffix, done_tag]
-		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		lbl.add_theme_font_size_override("font_size", 12)
-		lbl.add_theme_color_override("font_color", Color("#2a5e32") if done_tag != "" else Color("#3c2d1c"))
-		_quest_list_box.add_child(lbl)
+		lbl.add_theme_font_size_override("font_size", 13)
+		lbl.add_theme_color_override("font_color", Color("#2a5e32") if done_tag != "" else Color("#4a3622"))
+		row.add_child(lbl)
+
+		if not is_main:
+			var tag := Label.new()
+			tag.text = "委托"
+			tag.add_theme_font_size_override("font_size", 11)
+			tag.add_theme_color_override("font_color", Color("#9a7a5a"))
+			row.add_child(tag)
+
+		_quest_list_box.add_child(row)
 		shown += 1
 
 	if shown == 0:
 		var empty := Label.new()
-		empty.text = "前往小镇公告板接取新委托"
+		empty.text = "前往小镇公告板接取委托"
 		empty.add_theme_font_size_override("font_size", 11)
-		empty.add_theme_color_override("font_color", Color("#6b5940"))
+		empty.add_theme_color_override("font_color", Color("#7c6248"))
 		_quest_list_box.add_child(empty)
 
 

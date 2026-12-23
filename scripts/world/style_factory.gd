@@ -10,6 +10,8 @@ const CEL_FOLIAGE_SHADER := preload("res://shaders/cel_foliage.gdshader")
 
 static var _shadow_tex: ImageTexture = null
 static var _hero_face_tex: ImageTexture = null
+static var _bush_leaf_mesh: ArrayMesh = null
+static var _tree_leaf_mesh: ArrayMesh = null
 
 
 static func make_cel_mat(col: Color, rim: float = 0.22, rough: float = 0.78) -> ShaderMaterial:
@@ -47,11 +49,71 @@ static func make_foliage_mat(
 ) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = CEL_FOLIAGE_SHADER
+	mat.set_shader_parameter("foliage_tex", PainterlyTextures.get_foliage_cluster_texture())
+	mat.set_shader_parameter("use_leaf_cards", true)
 	mat.set_shader_parameter("top_color", top_col)
 	mat.set_shader_parameter("mid_color", mid_col)
 	mat.set_shader_parameter("deep_color", deep_col)
 	mat.set_shader_parameter("enable_occlusion_fade", enable_fade)
 	return mat
+
+
+static func _build_leaf_clump_mesh(card_count: int, seed_val: int, card_scale: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+
+	# Distribute painterly alpha-cutout leaf cards across a fluffy dome with smooth radial normals!
+	for i in card_count:
+		var t := (float(i) + 0.5) / float(card_count)
+		var phi := acos(1.0 - 1.55 * t) # cover top & sides down past equator
+		var theta := float(i) * 2.399963 + rng.randf_range(-0.25, 0.25) # golden angle spiral
+		var rad := rng.randf_range(0.28, 0.78)
+		var center := Vector3(
+			sin(phi) * cos(theta) * rad * 1.12,
+			cos(phi) * rad * 0.85 + 0.08,
+			sin(phi) * sin(theta) * rad * 1.12
+		)
+		var yaw := rng.randf_range(0.0, TAU)
+		var pitch := rng.randf_range(-0.75, 0.75)
+		var roll := rng.randf_range(-0.55, 0.55)
+		var basis := Basis.from_euler(Vector3(pitch, yaw, roll))
+		var half := card_scale * rng.randf_range(0.76, 1.16) * 0.5
+
+		var p0 := center + basis * Vector3(-half, -half, 0.0)
+		var p1 := center + basis * Vector3(half, -half, 0.0)
+		var p2 := center + basis * Vector3(half, half, 0.0)
+		var p3 := center + basis * Vector3(-half, half, 0.0)
+
+		# Smooth radial dome normal (BOTW / Ghibli foliage trick!) so light wraps cohesively
+		var dome_origin := Vector3(0.0, -0.28, 0.0)
+		var n0 := (p0 - dome_origin).normalized()
+		var n1 := (p1 - dome_origin).normalized()
+		var n2 := (p2 - dome_origin).normalized()
+		var n3 := (p3 - dome_origin).normalized()
+
+		st.set_normal(n0); st.set_uv(Vector2(0, 1)); st.add_vertex(p0)
+		st.set_normal(n1); st.set_uv(Vector2(1, 1)); st.add_vertex(p1)
+		st.set_normal(n2); st.set_uv(Vector2(1, 0)); st.add_vertex(p2)
+
+		st.set_normal(n0); st.set_uv(Vector2(0, 1)); st.add_vertex(p0)
+		st.set_normal(n2); st.set_uv(Vector2(1, 0)); st.add_vertex(p2)
+		st.set_normal(n3); st.set_uv(Vector2(0, 0)); st.add_vertex(p3)
+
+	return st.commit()
+
+
+static func get_bush_leaf_mesh() -> ArrayMesh:
+	if _bush_leaf_mesh == null:
+		_bush_leaf_mesh = _build_leaf_clump_mesh(24, 1337, 0.92)
+	return _bush_leaf_mesh
+
+
+static func get_tree_leaf_mesh() -> ArrayMesh:
+	if _tree_leaf_mesh == null:
+		_tree_leaf_mesh = _build_leaf_clump_mesh(28, 7331, 1.05)
+	return _tree_leaf_mesh
 
 
 static func get_drop_shadow_texture() -> ImageTexture:
@@ -211,21 +273,18 @@ static func create_ghibli_tree(
 			Vector3(-sin(ang) * 32.0, 0.0, cos(ang) * 32.0)
 		)
 
-	# Hand-painted multi-clump Ghibli canopy (soft stylized low-poly spheres)
+	# Hand-painted fluffy multi-clump Ghibli leaf-card canopy (zero smooth spheres!)
+	var leaf_mesh := get_tree_leaf_mesh()
 	var clumps := [
-		[Vector3(0.0, 3.35, 0.0), 1.65, Vector3(1.12, 0.86, 1.08)],
-		[Vector3(-1.05, 2.85, 0.55), 1.15, Vector3(1.08, 0.82, 1.0)],
-		[Vector3(1.08, 2.95, -0.45), 1.22, Vector3(1.05, 0.85, 1.05)],
-		[Vector3(0.15, 2.85, -1.0), 1.12, Vector3(1.1, 0.84, 1.0)],
-		[Vector3(-0.22, 4.15, 0.15), 1.05, Vector3(1.08, 0.8, 1.06)]
+		[Vector3(0.0, 3.35, 0.0), 1.75, Vector3(1.15, 0.92, 1.12)],
+		[Vector3(-1.12, 2.85, 0.58), 1.25, Vector3(1.10, 0.88, 1.05)],
+		[Vector3(1.12, 2.95, -0.48), 1.32, Vector3(1.08, 0.90, 1.08)],
+		[Vector3(0.18, 2.85, -1.05), 1.20, Vector3(1.12, 0.88, 1.04)],
+		[Vector3(-0.22, 4.18, 0.16), 1.15, Vector3(1.10, 0.85, 1.08)]
 	]
 	for c in clumps:
-		var sph := SphereMesh.new()
-		sph.radius = float(c[1]) * s
-		sph.height = float(c[1]) * 2.0 * s
-		sph.radial_segments = 9
-		sph.rings = 5
-		add_mesh(root, sph, canopy_mat, (c[0] as Vector3) * s, Vector3(0, r.randf_range(0, 360), 0), c[2] as Vector3)
+		var rad := float(c[1]) * s
+		add_mesh(root, leaf_mesh, canopy_mat, (c[0] as Vector3) * s, Vector3(0, r.randf_range(0, 360), 0), (c[2] as Vector3) * rad)
 
 	# Solid trunk collider (Layer 4 = SolidObstacle)
 	var body := StaticBody3D.new()
@@ -243,6 +302,17 @@ static func create_ghibli_tree(
 	return root
 
 
+static func create_meadow_bush(bush_mat: ShaderMaterial, scale_mult: float = 1.0, yaw_deg: float = 0.0) -> Node3D:
+	# Signature fluffy sunlit yellow-green flower bush (hero can wade right beside/through!)
+	var root := Node3D.new()
+	root.add_child(make_drop_shadow(0.95 * scale_mult, 0.78 * scale_mult))
+	var leaf_mesh := get_bush_leaf_mesh()
+	add_mesh(root, leaf_mesh, bush_mat, Vector3(0.0, 0.42 * scale_mult, 0.0), Vector3(0, yaw_deg, 0), Vector3(1.12, 0.82, 1.06) * scale_mult)
+	add_mesh(root, leaf_mesh, bush_mat, Vector3(0.32 * scale_mult, 0.32 * scale_mult, 0.18 * scale_mult), Vector3(0, yaw_deg + 115.0, 0), Vector3(0.76, 0.62, 0.76) * scale_mult)
+	add_mesh(root, leaf_mesh, bush_mat, Vector3(-0.28 * scale_mult, 0.28 * scale_mult, -0.16 * scale_mult), Vector3(0, yaw_deg + 230.0, 0), Vector3(0.72, 0.58, 0.74) * scale_mult)
+	return root
+
+
 static func create_jumpable_hedge(
 	length: float,
 	hedge_mat: ShaderMaterial,
@@ -253,29 +323,13 @@ static func create_jumpable_hedge(
 	var step := length / float(count)
 
 	# Base shadow strip
-	root.add_child(make_drop_shadow(length * 0.55, 0.85))
+	root.add_child(make_drop_shadow(length * 0.55, 0.88))
 
-	var flower_col := Color("#ffe672") if not is_autumn else Color("#ff9345")
-	var flower_mat := make_cel_mat(flower_col, 0.35)
-
+	var leaf_mesh := get_bush_leaf_mesh()
 	for i in count:
 		var lx := -length * 0.5 + step * (float(i) + 0.5)
-		var sph := SphereMesh.new()
-		sph.radius = 0.62
-		sph.height = 1.1
-		sph.radial_segments = 8
-		sph.rings = 4
-		add_mesh(root, sph, hedge_mat, Vector3(lx, 0.48, 0.0), Vector3(0, float(i) * 37.0, 0), Vector3(1.18, 0.86, 0.96))
-
-		# Tiny sunny blossom tufts on top
-		if i % 2 == 0:
-			var bl := SphereMesh.new()
-			bl.radius = 0.11
-			bl.height = 0.18
-			bl.radial_segments = 5
-			bl.rings = 3
-			add_mesh(root, bl, flower_mat, Vector3(lx + 0.16, 0.92, 0.18), Vector3.ZERO, Vector3.ONE, false)
-			add_mesh(root, bl, flower_mat, Vector3(lx - 0.2, 0.88, -0.15), Vector3.ZERO, Vector3.ONE, false)
+		var scl := Vector3(1.16, 0.84, 1.02) * (0.92 + float(i % 3) * 0.08)
+		add_mesh(root, leaf_mesh, hedge_mat, Vector3(lx, 0.44, 0.0), Vector3(0, float(i) * 73.0 + (22.0 if is_autumn else 0.0), 0), scl)
 
 	# JumpableHedge collider on Layer 5 (bit 4) so walking bumps it, jumping clears it!
 	var body := StaticBody3D.new()

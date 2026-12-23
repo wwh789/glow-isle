@@ -173,8 +173,8 @@ func _process(delta: float) -> void:
 	# Smooth spring-follow camera with 6% mouse look-ahead for fluid archery kiting
 	_update_camera(minf(1.0, dt * 6.5))
 
-	# Update grass parting, canopy occlusion fade, campfire flicker & day/night sky
-	world_builder.update_world(dt, player.position, camera.global_position)
+	# Update GPU grass clipmap, grass parting, canopy occlusion fade, campfire flicker & day/night sky
+	world_builder.update_world(dt, player.position, camera.global_position, _cam_focus)
 
 	# Update 2D projected HUD & WorldOverlay
 	var near_inter := world_builder.get_nearest_interactable(player.position, 3.6) if not blocked else {}
@@ -385,9 +385,29 @@ func _run_smoke_assertions() -> void:
 
 func _step_visual_capture() -> void:
 	_capture_step += 1
-	if _capture_step == 8:
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("01_meadow_start.png"))
-		# Move into Bee Glade hedge combat scene with red diamond alert, wind arrow & glowing drop!
+	if _capture_step == 2:
+		# Shot 1: Direct reference-angle hero wading by two glowing yellow bushes under cool upper-left shade!
+		hud._toast_card.visible = false
+		hud._toast_active_timer = 0.0
+		hud._toast_queue.clear()
+		player.position = Vector3(-6.1, WorldMath.get_height(-6.1, 22.0), 22.0)
+		player.aim_dir = Vector3(-0.22, 0.0, -0.97).normalized()
+		_cam_zoom = 13.8
+		_cam_focus = player.position + Vector3(0.45, 0.75, 0.65)
+		_update_camera(1.0)
+	elif _capture_step == 10:
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("01_elvia_meadow_demo.png"))
+		# Shot 2: Starting country road, signpost, silky grass carpet & translucent slime
+		_cam_zoom = 17.0
+		var st := WorldMath.START_POS
+		player.position = Vector3(st.x, WorldMath.get_height(st.x, st.y), st.y)
+		player.aim_dir = Vector3(0.3, 0.0, 0.95).normalized()
+		_cam_focus = player.position + Vector3(0.0, 1.0, 0.0)
+		_update_camera(1.0)
+	elif _capture_step == 18:
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("02_meadow_road_slime.png"))
+		# Shot 3: Bee Glade fluffy yellow hedges + Wild Bee Red Diamond alert + loot drops
+		_cam_zoom = 17.5
 		player.position = Vector3(17.5, WorldMath.get_height(17.5, 14.5), 14.5)
 		player.aim_dir = Vector3(0.7, 0.0, 0.7).normalized()
 		_cam_focus = player.position + Vector3(0, 1.0, 0)
@@ -400,9 +420,9 @@ func _step_visual_capture() -> void:
 		_spawn_loot_drop(player.position + Vector3(-2.6, 0.0, 1.4), "bee_crystal", 1)
 		_spawn_loot_drop(player.position + Vector3(-1.4, 0.0, 2.2), "slime_gel", 1)
 		GameState.add_item("bee_stinger", 1, true)
-	elif _capture_step == 18:
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("02_bee_glade_alert.png"))
-		# Move into Elvia Town Plaza at warm golden dusk near the Notice Board!
+	elif _capture_step == 28:
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("03_bee_glade_alert.png"))
+		# Shot 4: Elvia Town Plaza at golden dusk
 		GameState.time_hours = 18.05
 		GameState.time_changed.emit()
 		var tp := WorldMath.TOWN_CENTER + Vector2(0.4, -3.4)
@@ -410,7 +430,7 @@ func _step_visual_capture() -> void:
 		player.aim_dir = Vector3(0.0, 0.0, -1.0)
 		_cam_focus = Vector3(WorldMath.TOWN_CENTER.x, WorldMath.get_height(WorldMath.TOWN_CENTER.x, WorldMath.TOWN_CENTER.y) + 1.0, WorldMath.TOWN_CENTER.y - 1.0)
 		_update_camera(1.0)
-	elif _capture_step == 28:
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("03_elvia_town.png"))
+	elif _capture_step == 38:
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("04_elvia_town.png"))
 		print("VISUAL_CAPTURE_COMPLETE")
 		get_tree().quit(0)

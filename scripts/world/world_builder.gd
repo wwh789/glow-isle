@@ -8,6 +8,7 @@ const TERRAIN_SHADER := preload("res://shaders/terrain_meadow.gdshader")
 const GRASS_SHADER := preload("res://shaders/wind_grass.gdshader")
 
 var splat_texture: ImageTexture
+var height_texture: ImageTexture
 var terrain_mat: ShaderMaterial
 var grass_mat: ShaderMaterial
 var canopy_materials: Array[ShaderMaterial] = []
@@ -33,6 +34,7 @@ var _elapsed: float = 0.0
 
 func build_world() -> void:
 	splat_texture = WorldMath.generate_splat_texture(256)
+	height_texture = WorldMath.generate_height_texture(256)
 	_setup_atmosphere()
 	_build_terrain_mesh()
 	_build_wind_grass_sea()
@@ -44,10 +46,12 @@ func build_world() -> void:
 	update_day_night(GameState.time_hours)
 
 
-func update_world(delta: float, player_pos: Vector3, camera_pos: Vector3) -> void:
+func update_world(delta: float, player_pos: Vector3, camera_pos: Vector3, focus_pos: Vector3 = Vector3.INF) -> void:
 	_elapsed += delta
+	var cam_xz := Vector2(focus_pos.x, focus_pos.z) if focus_pos.is_finite() else Vector2(player_pos.x, player_pos.z)
 	if grass_mat != null:
 		grass_mat.set_shader_parameter("player_pos", player_pos)
+		grass_mat.set_shader_parameter("cam_focus_xz", cam_xz)
 	for cm in canopy_materials:
 		cm.set_shader_parameter("player_pos", player_pos)
 		cm.set_shader_parameter("camera_pos", camera_pos)
@@ -93,14 +97,14 @@ func update_day_night(hours: float) -> void:
 		dusk_factor = sin(((hours - 5.0) / 2.5) * PI) * 0.75
 		night_factor = 1.0 - smoothstep(5.0, 6.8, hours)
 
-	var sun_col := Color("#fff2d6").lerp(Color("#ff9b59"), dusk_factor).lerp(Color("#7fa2e0"), night_factor)
-	var sun_energy := lerpf(0.76, 0.28, night_factor)
+	var sun_col := Color("#fff5db").lerp(Color("#ff9b59"), dusk_factor).lerp(Color("#7fa2e0"), night_factor)
+	var sun_energy := lerpf(0.84, 0.28, night_factor)
 	sun_light.light_color = sun_col
 	sun_light.light_energy = sun_energy
 
-	# Warm top-left to bottom-right shadow angle matching GDD
-	var pitch := lerpf(-48.0, -32.0, dusk_factor)
-	sun_light.rotation_degrees = Vector3(pitch, -38.0 + (hours - 15.5) * 4.0, 0.0)
+	# Warm top-left to bottom-right shadow angle casting long dramatic Ghibli bush/tree shadows
+	var pitch := lerpf(-42.0, -30.0, dusk_factor)
+	sun_light.rotation_degrees = Vector3(pitch, -42.0 + (hours - 15.5) * 4.0, 0.0)
 
 	var sky_top := Color("#5aaee0").lerp(Color("#d97859"), dusk_factor).lerp(Color("#15203b"), night_factor)
 	var sky_hor := Color("#c9ebef").lerp(Color("#f7b874"), dusk_factor).lerp(Color("#253759"), night_factor)
@@ -108,16 +112,16 @@ func update_day_night(hours: float) -> void:
 	sky_mat.sky_horizon_color = sky_hor
 	sky_mat.ground_horizon_color = sky_hor.darkened(0.25)
 
-	env_res.ambient_light_color = Color("#8cb898").lerp(Color("#c98862"), dusk_factor).lerp(Color("#2f4670"), night_factor)
-	env_res.ambient_light_energy = lerpf(0.18, 0.16, night_factor)
+	env_res.ambient_light_color = Color("#7ca890").lerp(Color("#c98862"), dusk_factor).lerp(Color("#2f4670"), night_factor)
+	env_res.ambient_light_energy = lerpf(0.24, 0.16, night_factor)
 	env_res.ambient_light_sky_contribution = 0.0
 	env_res.fog_light_color = sky_hor
-	env_res.fog_density = lerpf(0.0014, 0.0038, night_factor)
+	env_res.fog_density = lerpf(0.0012, 0.0038, night_factor)
 
 	if terrain_mat != null:
-		terrain_mat.set_shader_parameter("cloud_strength", lerpf(0.46, 0.08, night_factor))
+		terrain_mat.set_shader_parameter("cloud_strength", lerpf(0.72, 0.10, night_factor))
 	if grass_mat != null:
-		grass_mat.set_shader_parameter("cloud_strength", lerpf(0.46, 0.08, night_factor))
+		grass_mat.set_shader_parameter("cloud_strength", lerpf(0.72, 0.10, night_factor))
 
 	for wm in town_window_mats:
 		wm.emission_energy_multiplier = 0.25 + (dusk_factor * 0.75 + night_factor * 1.6)
@@ -271,113 +275,102 @@ func _build_terrain_mesh() -> void:
 
 
 func _make_grass_tuft_mesh() -> ArrayMesh:
-	# Lush 4-blade fanned grass cluster with UV.y = 0 at base, 1 at pointed tip
+	# Crossed 2-plane silky alpha-cutout grass tuft cards (UV.y=0 at top tip, UV.y=1 at grounded root)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var specs := [
-		[0.0, 0.0, 0.0, 0.60],
-		[48.0, 0.11, 0.07, 0.52],
-		[96.0, -0.09, 0.1, 0.56],
-		[144.0, -0.08, -0.09, 0.48]
-	]
-	for sp in specs:
-		var rad := deg_to_rad(float(sp[0]))
-		var dir := Vector3(cos(rad), 0.0, sin(rad))
-		var base_off := Vector3(float(sp[1]), 0.0, float(sp[2]))
-		var h_tip := float(sp[3])
-		var h_mid := h_tip * 0.48
-		var w_base := 0.16
-		var w_mid := 0.10
-		var lean := Vector3(-dir.z, 0.0, dir.x) * 0.09
+	var half_w := 0.56
+	var h := 0.74
+	var angles := [0.0, 62.0]
+	for ang_deg in angles:
+		var rad := deg_to_rad(float(ang_deg))
+		var dx := cos(rad) * half_w
+		var dz := sin(rad) * half_w
+		var p0 := Vector3(-dx, 0.0, -dz)
+		var p1 := Vector3(dx, 0.0, dz)
+		var p2 := Vector3(dx, h, dz)
+		var p3 := Vector3(-dx, h, -dz)
 
-		var bl := base_off - dir * w_base
-		var br := base_off + dir * w_base
-		var ml := base_off - dir * w_mid + Vector3(0, h_mid, 0) + lean * 0.45
-		var mr := base_off + dir * w_mid + Vector3(0, h_mid, 0) + lean * 0.45
-		var tip := base_off + Vector3(0, h_tip, 0) + lean
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(p0)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(p1)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(1.0, 0.0)); st.add_vertex(p2)
 
-		st.set_uv(Vector2(0, 0)); st.add_vertex(bl)
-		st.set_uv(Vector2(1, 0)); st.add_vertex(br)
-		st.set_uv(Vector2(1, 0.5)); st.add_vertex(mr)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(p0)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(1.0, 0.0)); st.add_vertex(p2)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(p3)
 
-		st.set_uv(Vector2(0, 0)); st.add_vertex(bl)
-		st.set_uv(Vector2(1, 0.5)); st.add_vertex(mr)
-		st.set_uv(Vector2(0, 0.5)); st.add_vertex(ml)
-
-		st.set_uv(Vector2(0, 0.5)); st.add_vertex(ml)
-		st.set_uv(Vector2(1, 0.5)); st.add_vertex(mr)
-		st.set_uv(Vector2(0.5, 1.0)); st.add_vertex(tip)
-
-	st.generate_normals()
 	return st.commit()
 
 
 func _build_wind_grass_sea() -> void:
+	# Ultra-dense camera-anchored GPU sliding torus grass carpet (~14,000 tufts across 32m x 26m viewport!)
+	# Each tuft has 2 crossed 17-blade painted cards -> ~500+ silky painted grass blades per square meter!
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261223
 
-	var transforms: Array[Transform3D] = []
-	var colors: Array[Color] = []
-
-	# Dense sweeping Ghibli grass sea across all meadows & clearings (~24,000 tufts)
-	for _i in 32000:
-		var x := rng.randf_range(-55.0, 55.0)
-		var z := rng.randf_range(-55.0, 55.0)
-		if WorldMath.get_road_factor(x, z) > 0.22:
-			continue
-		if WorldMath.get_plaza_factor(x, z) > 0.12:
-			continue
-		if Vector2(x, z).distance_to(WorldMath.TOWN_CENTER) < 14.5:
-			continue
-
-		var y := WorldMath.get_height(x, z) - 0.04
-		var yaw := rng.randf_range(0.0, TAU)
-		var scl := rng.randf_range(0.85, 1.45)
-		var basis := Basis(Vector3.UP, yaw).scaled(Vector3(scl, scl * rng.randf_range(0.84, 1.28), scl))
-		transforms.append(Transform3D(basis, Vector3(x, y, z)))
-
-		var warm := rng.randf_range(0.0, 1.0)
-		var c := Color(0.86 + warm * 0.20, 0.90 + warm * 0.14, 0.72 + (1.0 - warm) * 0.18)
-		colors.append(c)
+	var cols := 124
+	var rows := 112
+	var patch_w := 32.0
+	var patch_d := 26.0
+	var total := cols * rows
 
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
+	mm.use_custom_data = true
 	mm.mesh = _make_grass_tuft_mesh()
-	mm.instance_count = transforms.size()
-	for i in transforms.size():
-		mm.set_instance_transform(i, transforms[i])
-		mm.set_instance_color(i, colors[i])
+	mm.instance_count = total
+
+	var idx := 0
+	for iz in rows:
+		var base_z := (float(iz) + 0.5) / float(rows) * patch_d - patch_d * 0.5
+		for ix in cols:
+			var base_x := (float(ix) + 0.5) / float(cols) * patch_w - patch_w * 0.5
+			var jx := base_x + rng.randf_range(-0.14, 0.14)
+			var jz := base_z + rng.randf_range(-0.14, 0.14)
+			var scl := rng.randf_range(0.84, 1.24)
+			var yaw := rng.randf_range(0.0, TAU)
+			mm.set_instance_transform(idx, Transform3D.IDENTITY)
+			mm.set_instance_custom_data(idx, Color(jx, jz, scl, yaw))
+			idx += 1
 
 	grass_mat = ShaderMaterial.new()
 	grass_mat.shader = GRASS_SHADER
+	grass_mat.set_shader_parameter("grass_tex", PainterlyTextures.get_grass_tuft_texture())
+	grass_mat.set_shader_parameter("height_map", height_texture)
+	grass_mat.set_shader_parameter("splat_map", splat_texture)
+	grass_mat.set_shader_parameter("patch_size", Vector2(patch_w, patch_d))
+	grass_mat.set_shader_parameter("world_size", WorldMath.WORLD_SIZE)
+	grass_mat.set_shader_parameter("height_min", WorldMath.HEIGHT_MIN)
+	grass_mat.set_shader_parameter("height_range", WorldMath.HEIGHT_RANGE)
+	grass_mat.set_shader_parameter("cam_focus_xz", WorldMath.START_POS)
 
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = "WindGrassSea"
 	mmi.multimesh = mm
 	mmi.material_override = grass_mat
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Wide custom AABB prevents frustum culling as the GPU clipmap tracks the hero across the 120m world!
+	mmi.custom_aabb = AABB(Vector3(-80.0, -10.0, -80.0), Vector3(160.0, 30.0, 160.0))
 	add_child(mmi)
 
-	# Delicate sunlit meadow wildflowers (white daisies, buttercups, pale lavender)
+	# Delicate sunlit meadow wildflowers scattered lightly through the silky carpet
 	var fl_xforms: Array[Transform3D] = []
 	var fl_cols: Array[Color] = []
-	var palette := [Color("#fff9dc"), Color("#ffe46b"), Color("#ffd0df"), Color("#d6f3ff")]
-	for _j in 750:
+	var palette := [Color("#fff7c2"), Color("#f2ea68"), Color("#ffe0e8")]
+	for _j in 420:
 		var fx := rng.randf_range(-50.0, 50.0)
 		var fz := rng.randf_range(-50.0, 50.0)
 		if WorldMath.get_road_factor(fx, fz) > 0.2 or Vector2(fx, fz).distance_to(WorldMath.TOWN_CENTER) < 15.0:
 			continue
-		var fy := WorldMath.get_height(fx, fz) + 0.26
-		var s := rng.randf_range(0.08, 0.15)
-		fl_xforms.append(Transform3D(Basis().scaled(Vector3(s, s * 0.65, s)), Vector3(fx, fy, fz)))
+		var fy := WorldMath.get_height(fx, fz) + 0.30
+		var s := rng.randf_range(0.06, 0.11)
+		fl_xforms.append(Transform3D(Basis().scaled(Vector3(s, s * 0.6, s)), Vector3(fx, fy, fz)))
 		fl_cols.append(palette[rng.randi() % palette.size()])
 
 	var fl_mm := MultiMesh.new()
 	fl_mm.transform_format = MultiMesh.TRANSFORM_3D
 	fl_mm.use_colors = true
 	var fl_mesh := SphereMesh.new()
-	fl_mesh.radius = 1.0; fl_mesh.height = 1.4; fl_mesh.radial_segments = 5; fl_mesh.rings = 3
+	fl_mesh.radius = 1.0; fl_mesh.height = 1.3; fl_mesh.radial_segments = 5; fl_mesh.rings = 3
 	fl_mm.mesh = fl_mesh
 	fl_mm.instance_count = fl_xforms.size()
 	for k in fl_xforms.size():
@@ -388,7 +381,7 @@ func _build_wind_grass_sea() -> void:
 	fl_mmi.multimesh = fl_mm
 	var fl_mat := StandardMaterial3D.new()
 	fl_mat.vertex_color_use_as_albedo = true
-	fl_mat.roughness = 0.9
+	fl_mat.roughness = 0.95
 	fl_mmi.material_override = fl_mat
 	fl_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(fl_mmi)
@@ -513,19 +506,14 @@ func _populate_meadow_and_woodland() -> void:
 	for bp in berry_spots:
 		var bush := Node3D.new()
 		bush.position = Vector3(bp.x, WorldMath.get_height(bp.x, bp.y), bp.y)
-		bush.add_child(StyleFactory.make_drop_shadow(0.75, 0.65))
-		var sph := SphereMesh.new()
-		sph.radius = 0.62
-		sph.height = 0.96
-		sph.radial_segments = 8
-		sph.rings = 4
-		StyleFactory.add_mesh(bush, sph, berry_mat, Vector3(0, 0.42, 0))
+		bush.add_child(StyleFactory.make_drop_shadow(0.85, 0.72))
+		StyleFactory.add_mesh(bush, StyleFactory.get_bush_leaf_mesh(), berry_mat, Vector3(0, 0.44, 0), Vector3(0, bp.x * 23.0, 0), Vector3(1.05, 0.82, 1.05))
 		for k in 5:
 			var fa := float(k) * TAU / 5.0
 			var dot := SphereMesh.new()
 			dot.radius = 0.09
 			dot.height = 0.16
-			StyleFactory.add_mesh(bush, dot, fruit_mat, Vector3(cos(fa) * 0.45, 0.56 + (k % 2) * 0.12, sin(fa) * 0.45), Vector3.ZERO, Vector3.ONE, false)
+			StyleFactory.add_mesh(bush, dot, fruit_mat, Vector3(cos(fa) * 0.48, 0.56 + (k % 2) * 0.14, sin(fa) * 0.48), Vector3.ZERO, Vector3.ONE, false)
 		add_child(bush)
 		gather_nodes.append({
 			"node": bush, "pos": bush.position, "item": "berry", "preferred_slot": 3,
@@ -561,14 +549,44 @@ func _populate_meadow_and_woodland() -> void:
 			"hp": 3, "max_hp": 3, "alive": true, "respawn": 0.0
 		})
 
+	# 7. Signature fluffy sunlit yellow-green flower bushes (like Elvia opening meadow!)
+	var yellow_bush_mat := StyleFactory.make_foliage_mat(
+		Color("#f4ef56"),
+		Color("#a2b843"),
+		Color("#3f6f51"),
+		false
+	)
+	canopy_materials.append(yellow_bush_mat)
+	var meadow_bushes := [
+		[Vector2(-6.2, 22.4), 1.02, 24.0],
+		[Vector2(-4.7, 23.9), 1.18, 108.0],
+		[Vector2(2.6, 13.8), 1.00, 18.0],
+		[Vector2(-5.2, 11.4), 0.96, 42.0],
+		[Vector2(8.8, 7.2), 1.08, 210.0],
+		[Vector2(1.8, 24.0), 1.15, 65.0],
+		[Vector2(12.2, 1.5), 1.02, 130.0],
+		[Vector2(-10.5, 4.5), 1.1, 25.0],
+		[Vector2(18.0, -5.5), 1.05, 84.0]
+	]
+	for mb in meadow_bushes:
+		var mp: Vector2 = mb[0]
+		var b := StyleFactory.create_meadow_bush(yellow_bush_mat, float(mb[1]), float(mb[2]))
+		b.position = Vector3(mp.x, WorldMath.get_height(mp.x, mp.y), mp.y)
+		add_child(b)
+
+	# Large lush shade canopy off upper-left of the sunlit hillside casting dramatic cool sage shadow!
+	var shade_tree := StyleFactory.create_ghibli_tree(deep_canopy, trunk_mat, 1.55, rng)
+	shade_tree.position = Vector3(-12.2, WorldMath.get_height(-12.2, 17.8), 17.8)
+	add_child(shade_tree)
+
 
 func _populate_bee_glade_hedges() -> void:
-	# Signature GDD Bee Glade: rows of bright lemon-yellow/emerald jumpable flower hedges
+	# Signature GDD Bee Glade: rows of fluffy bright butter-lemon/emerald jumpable flower hedges
 	# + warm autumn-orange landmark bushes!
 	var hedge_mat := StyleFactory.make_foliage_mat(
-		Color("#dce370"),
-		Color("#83b555"),
-		Color("#59804a"),
+		Color("#f2ee58"),
+		Color("#9eb544"),
+		Color("#3d6d4e"),
 		false
 	)
 	var autumn_hedge_mat := StyleFactory.make_foliage_mat(
