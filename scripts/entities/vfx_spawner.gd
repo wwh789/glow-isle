@@ -15,9 +15,10 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	var dt := minf(delta, 0.05)
 	for i in range(_particles.size() - 1, -1, -1):
 		var p := _particles[i]
-		p["age"] = float(p["age"]) + delta
+		p["age"] = float(p["age"]) + dt
 		var max_life: float = p["life"]
 		var node: MeshInstance3D = p["node"]
 		if float(p["age"]) >= max_life or not is_instance_valid(node):
@@ -26,17 +27,17 @@ func _process(delta: float) -> void:
 			_particles.remove_at(i)
 			continue
 		var vel: Vector3 = p["vel"]
-		vel.y -= float(p["gravity"]) * delta
+		vel.y -= float(p["gravity"]) * dt
 		p["vel"] = vel
-		node.position += vel * delta
-		node.rotation += Vector3(delta * 5.0, delta * 6.0, 0.0)
+		node.position += vel * dt
+		node.rotation += Vector3(dt * 5.0, dt * 6.0, 0.0)
 		var f := float(p["age"]) / max_life
 		var sc := lerpf(float(p["s0"]), 0.04, f)
 		node.scale = Vector3.ONE * sc
 
 	for i in range(_slashes.size() - 1, -1, -1):
 		var s := _slashes[i]
-		s["age"] = float(s["age"]) + delta
+		s["age"] = float(s["age"]) + dt
 		var node: Node3D = s["node"]
 		if float(s["age"]) >= float(s["life"]) or not is_instance_valid(node):
 			if is_instance_valid(node):
@@ -44,13 +45,15 @@ func _process(delta: float) -> void:
 			_slashes.remove_at(i)
 			continue
 		var f := float(s["age"]) / float(s["life"])
-		node.scale = Vector3.ONE * lerpf(0.75, 1.35, f)
+		var s0 := float(s.get("s0", 0.75))
+		var s1 := float(s.get("s1", 1.35))
+		node.scale = Vector3.ONE * lerpf(s0, s1, f)
 		var mat: StandardMaterial3D = s["mat"]
-		mat.albedo_color.a = (1.0 - f) * 0.9
+		mat.albedo_color.a = (1.0 - f) * float(s.get("a0", 0.9))
 
 	for i in range(_telegraphs.size() - 1, -1, -1):
 		var t := _telegraphs[i]
-		t["age"] = float(t["age"]) + delta
+		t["age"] = float(t["age"]) + dt
 		var node: MeshInstance3D = t["node"]
 		if float(t["age"]) >= float(t["life"]) or not is_instance_valid(node):
 			if is_instance_valid(node):
@@ -145,6 +148,29 @@ func spawn_heal_aura(pos: Vector3, radius: float = 2.6) -> void:
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ring)
 	_slashes.append({"node": ring, "mat": mat, "age": 0.0, "life": 0.55})
+
+
+func spawn_shockwave_ring(pos: Vector3, radius: float, color: Color = Color("#ffcf66"), duration: float = 0.36) -> void:
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = maxf(0.15, radius - 0.22)
+	torus.outer_radius = radius
+	torus.rings = 28
+	torus.ring_segments = 6
+	ring.mesh = torus
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(color.r, color.g, color.b, 0.92)
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = 2.0
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring.material_override = mat
+	ring.position = pos + Vector3(0, 0.16, 0)
+	ring.scale = Vector3.ONE * 0.35
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ring)
+	_slashes.append({"node": ring, "mat": mat, "age": 0.0, "life": duration, "s0": 0.35, "s1": 1.35, "a0": 0.92})
 
 
 func spawn_charge_telegraph(pos: Vector3, dir: Vector3, length: float = 11.0, width: float = 2.3, duration: float = 0.95) -> void:

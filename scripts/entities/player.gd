@@ -557,15 +557,15 @@ func step_player(delta: float, input_blocked: bool) -> void:
 		if Input.is_action_just_pressed("interact"):
 			interacted_requested.emit()
 
-		# Active Talent Skills (Q / E / G / R)
+		# Active Talent Skills (Q / E / G / R — Q & R adapt per equipped weapon!)
 		if Input.is_action_just_pressed("skill_q"):
-			_cast_multishot()
+			_cast_skill_q()
 		if Input.is_action_just_pressed("skill_e"):
-			_cast_backflip_shot()
+			_cast_skill_e()
 		if Input.is_action_just_pressed("skill_g"):
 			_cast_nature_heal()
 		if Input.is_action_just_pressed("skill_r"):
-			_cast_piercing_sun()
+			_cast_skill_r()
 
 		# Left-click continuous/tap primary attack
 		if Input.is_action_pressed("attack") and not _is_charging and _attack_cd <= 0.0 and _pending_quick_shot <= 0.0:
@@ -709,6 +709,48 @@ func _animate_limbs(delta: float, moving: bool, attack_held: bool) -> void:
 		t_rot = Vector3(-0.14 * lift, 0.0, 0.0)
 		l_rot = Vector3(lerpf(-0.4, -2.35, lift), 0.0, 0.65 * lift)
 		r_rot = Vector3(lerpf(-0.4, -2.35, lift), 0.0, -0.65 * lift)
+	elif _action_kind == "whirlwind":
+		var u := clampf(_action_time / maxf(0.01, _action_dur), 0.0, 1.0)
+		var spin := u * TAU * 1.5
+		t_rot = Vector3(0.18, spin, 0.0)
+		h_rot = Vector3(0.0, -sin(u * PI) * 0.25, 0.0)
+		r_rot = Vector3(-1.48, -0.35, -1.25)
+		l_rot = Vector3(-1.25, 0.45, 1.10)
+	elif _action_kind == "axe_cleave_heavy":
+		var u := clampf(_action_time / maxf(0.01, _action_dur), 0.0, 1.0)
+		if u < 0.30:
+			var k := u / 0.30
+			t_rot = Vector3(-0.30 * k, 0.72 * k, 0.08 * k)
+			h_rot = Vector3(0.0, -0.52 * k, 0.0)
+			r_rot = Vector3(lerpf(-0.92, -2.85, k), 0.45 * k, -0.38 * k)
+			l_rot = Vector3(lerpf(-0.30, -1.95, k), -0.52 * k, 0.34 * k)
+		elif u < 0.62:
+			var k := 1.0 - pow(1.0 - ((u - 0.30) / 0.32), 3.0)
+			t_rot = Vector3(lerpf(-0.30, 0.44, k), lerpf(0.72, -0.68, k), lerpf(0.08, -0.10, k))
+			r_rot = Vector3(lerpf(-2.85, -0.42, k), lerpf(0.45, -0.82, k), lerpf(-0.38, 0.28, k))
+			l_rot = Vector3(lerpf(-1.95, -0.25, k), lerpf(-0.52, 0.35, k), 0.24)
+		else:
+			var k := (u - 0.62) / 0.38
+			t_rot = Vector3(lerpf(0.44, 0.0, k), lerpf(-0.68, 0.0, k), lerpf(-0.10, 0.0, k))
+			r_rot = Vector3(lerpf(-0.42, -0.92, k), lerpf(-0.82, 0.08, k), lerpf(0.28, -0.14, k))
+			l_rot = Vector3(lerpf(-0.25, -0.18, k), 0.0, 0.12)
+	elif _action_kind == "pick_slam_heavy":
+		var u := clampf(_action_time / maxf(0.01, _action_dur), 0.0, 1.0)
+		if u < 0.32:
+			var k := u / 0.32
+			t_rot = Vector3(-0.34 * k, 0.10 * k, 0.0)
+			r_rot = Vector3(lerpf(-0.92, -2.92, k), -0.24 * k, 0.16 * k)
+			l_rot = Vector3(lerpf(-0.30, -2.72, k), 0.38 * k, -0.24 * k)
+		elif u < 0.62:
+			var k := 1.0 - pow(1.0 - ((u - 0.32) / 0.30), 3.0)
+			t_rot = Vector3(lerpf(-0.34, 0.56, k), lerpf(0.10, -0.08, k), 0.0)
+			r_rot = Vector3(lerpf(-2.92, -0.22, k), -0.14, 0.06)
+			l_rot = Vector3(lerpf(-2.72, -0.45, k), 0.22, -0.08)
+		else:
+			var k := (u - 0.62) / 0.38
+			t_rot = Vector3(lerpf(0.56, 0.0, k), lerpf(-0.08, 0.0, k), 0.0)
+			r_rot = Vector3(lerpf(-0.22, -0.92, k), 0.06, -0.12)
+			l_rot = Vector3(lerpf(-0.45, -0.18, k), 0.0, 0.10)
 	elif GameState.active_slot == 2:
 		# === WIND BOW: True Side-On Archer Stance, Elastic String Draw & Release Recoil! ===
 		var drawing_quick := _quick_draw_timer > 0.0 and _bow_recoil < 0.35
@@ -879,10 +921,10 @@ func _perform_primary_attack() -> void:
 
 	# Distinct Melee / Tool Action Animation & Feel per Slot!
 	if GameState.active_slot == 1:
-		_attack_cd = 0.34
+		_attack_cd = GameState.get_sword_cd()
 		var slash_kind := "sword_a" if _sword_combo == 0 else "sword_b"
 		_sword_combo = 1 - _sword_combo
-		_start_action(slash_kind, 0.32)
+		_start_action(slash_kind, 0.28 if GameState.has_talent("keen_edge") else 0.32)
 		AudioSynth.play_sword_swing()
 		if _vfx != null:
 			_vfx.spawn_slash_arc(position + Vector3(0, 0.95, 0), aim_dir, Color("#ffffff"), 2.35, _sword_combo == 0)
@@ -901,24 +943,48 @@ func _perform_primary_attack() -> void:
 
 	var hit_center := position + aim_dir * 1.45
 	if _enemies_provider.is_valid():
-		var base_dmg := float(GameState.get_base_atk()) * (1.2 if GameState.active_slot == 1 else 0.85)
+		var base_dmg := float(GameState.get_base_atk())
+		if GameState.active_slot == 1:
+			base_dmg *= 1.2
+		elif GameState.active_slot == 3:
+			base_dmg *= 0.92 * GameState.get_axe_damage_mult()
+		else:
+			base_dmg *= 0.90 * GameState.get_pick_damage_mult()
+		var crit_chance := GameState.get_sword_crit_chance() if GameState.active_slot == 1 else 0.18
+		var slow_sec := 1.2 if (GameState.active_slot == 4 and GameState.has_talent("ore_prospector")) else 0.0
+
 		for e in _enemies_provider.call():
 			if is_instance_valid(e) and e.alive:
 				var d := Vector2(e.position.x - hit_center.x, e.position.z - hit_center.z).length()
 				if d <= float(e.hit_radius) + 1.55:
-					var crit := randf() < 0.18
-					e.take_hit(base_dmg * (1.55 if crit else 1.0), aim_dir * 8.5, crit)
+					var crit := randf() < crit_chance
+					e.take_hit(base_dmg * (1.55 if crit else 1.0), aim_dir * 8.5, crit, slow_sec)
+					if GameState.active_slot == 1 and GameState.has_talent("keen_edge"):
+						GameState.restore_mp(3.0)
+					elif GameState.active_slot == 3 and not e.alive and GameState.has_talent("lumberjack_vigor"):
+						GameState.heal_hp(6.0)
+						if _vfx != null:
+							_vfx.spawn_burst(position + Vector3(0, 0.9, 0), Color("#80f294"), 6, 2.2, 2.5, 0.65)
 
 	# Check gatherable resource nodes (berry bushes, branches, iron ore!)
 	if _world != null and (GameState.active_slot == 3 or GameState.active_slot == 4 or GameState.active_slot == 1):
 		var res := _world.hit_gather_node(hit_center, 2.0, GameState.active_slot)
-		if bool(res.get("hit", false)):
-			AudioSynth.play_hit_bee()
-			var spark_col := Color("#ffd278") if GameState.active_slot == 4 else Color("#d4e675")
-			if _vfx != null:
-				_vfx.spawn_burst((res["pos"] as Vector3) + Vector3(0, 0.6, 0), spark_col, 8, 3.6)
-			if bool(res.get("destroyed", false)) and _spawn_drop_cb.is_valid():
-				_spawn_drop_cb.call(res["pos"], String(res["item"]), 1)
+		_handle_gather_result(res)
+
+
+func _handle_gather_result(res: Dictionary) -> void:
+	if not bool(res.get("hit", false)):
+		return
+	AudioSynth.play_hit_bee()
+	var spark_col := Color("#ffd278") if GameState.active_slot == 4 else Color("#d4e675")
+	if _vfx != null:
+		_vfx.spawn_burst((res["pos"] as Vector3) + Vector3(0, 0.6, 0), spark_col, 8, 3.6)
+	if bool(res.get("destroyed", false)) and _spawn_drop_cb.is_valid():
+		var cnt := maxi(1, int(res.get("count", 1)))
+		_spawn_drop_cb.call(res["pos"], String(res["item"]), cnt)
+		var extra_id := String(res.get("extra_item", ""))
+		if extra_id != "":
+			_spawn_drop_cb.call((res["pos"] as Vector3) + Vector3(0.45, 0.0, 0.25), extra_id, 1)
 
 
 func _release_charged_shot() -> void:
@@ -942,13 +1008,179 @@ func _release_charged_shot() -> void:
 	AudioSynth.play_bow_shoot(true)
 
 
+func _cast_skill_q() -> void:
+	match GameState.active_slot:
+		1: _cast_whirlwind_slash()
+		2: _cast_multishot()
+		3: _cast_timber_cleave()
+		4: _cast_earth_shatter()
+
+
+func _cast_skill_e() -> void:
+	_cast_backflip_shot()
+
+
+func _cast_skill_r() -> void:
+	match GameState.active_slot:
+		1: _cast_sword_wave()
+		2: _cast_piercing_sun()
+		3: _cast_throwing_axe()
+		4: _cast_meteor_strike()
+
+
+func _cast_whirlwind_slash() -> void:
+	if not GameState.can_cast_skill("Q", 12.0):
+		if not GameState.is_skill_unlocked("Q"):
+			GameState.toast_requested.emit("技能未解锁：旋风圆舞斩 (Q)", "按 N 打开天赋树解锁「铁剑 · 剑术」分支", Color(0.55, 0.82, 1.0))
+		return
+	GameState.consume_skill("Q", 12.0, 5.0)
+	_start_action("whirlwind", 0.44)
+	AudioSynth.play_whirlwind()
+	if _vfx != null:
+		_vfx.spawn_shockwave_ring(position, 3.3, Color("#7ef2ff"), 0.34)
+		_vfx.spawn_slash_arc(position + Vector3(0, 0.95, 0), aim_dir, Color("#b8f5ff"), 2.9, false)
+		_vfx.spawn_slash_arc(position + Vector3(0, 0.95, 0), -aim_dir, Color("#ffffff"), 2.9, true)
+	if _enemies_provider.is_valid():
+		var dmg := float(GameState.get_base_atk()) * 1.55
+		for e in _enemies_provider.call():
+			if is_instance_valid(e) and e.alive:
+				var dv := Vector3(e.position.x - position.x, 0.0, e.position.z - position.z)
+				if dv.length() <= float(e.hit_radius) + 3.4:
+					var push := dv.normalized() if dv.length_squared() > 0.01 else aim_dir
+					var crit := randf() < GameState.get_sword_crit_chance()
+					e.take_hit(dmg * (1.5 if crit else 1.0), push * 10.5, crit)
+					if GameState.has_talent("keen_edge"):
+						GameState.restore_mp(3.0)
+
+
+func _cast_sword_wave() -> void:
+	if not GameState.can_cast_skill("R", 22.0):
+		if not GameState.is_skill_unlocked("R"):
+			GameState.toast_requested.emit("技能未解锁：裂风剑气 (R)", "按 N 打开天赋树解锁「铁剑 · 剑术」终极天赋", Color(0.55, 0.82, 1.0))
+		return
+	GameState.consume_skill("R", 22.0, 10.0)
+	_start_action("sword_a", 0.34)
+	AudioSynth.play_whirlwind()
+	var dmg := float(GameState.get_base_atk()) * 2.2
+	_fire_arrow(aim_dir, dmg, 12.0, 26.0, 6, 0.0, true, Color("#7ef2ff"), 1.0, "sword_wave", null)
+
+
+func _cast_timber_cleave() -> void:
+	if not GameState.can_cast_skill("Q", 12.0):
+		if not GameState.is_skill_unlocked("Q"):
+			GameState.toast_requested.emit("技能未解锁：裂木重劈 (Q)", "按 N 打开天赋树解锁「手斧 · 狂林」分支", Color(0.98, 0.72, 0.42))
+		return
+	GameState.consume_skill("Q", 12.0, 5.5)
+	_start_action("axe_cleave_heavy", 0.44)
+	_backflip_vel = aim_dir * 7.5
+	_backflip_timer = 0.14
+	AudioSynth.play_earth_slam()
+	var hit_center := position + aim_dir * 1.9
+	if _vfx != null:
+		_vfx.spawn_slash_arc(position + Vector3(0, 0.92, 0), aim_dir, Color("#ffba5c"), 2.9, true)
+		_vfx.spawn_shockwave_ring(hit_center, 2.5, Color("#ffa64d"), 0.32)
+	if _enemies_provider.is_valid():
+		var dmg := float(GameState.get_base_atk()) * 1.85 * GameState.get_axe_damage_mult()
+		for e in _enemies_provider.call():
+			if is_instance_valid(e) and e.alive:
+				var d := Vector2(e.position.x - hit_center.x, e.position.z - hit_center.z).length()
+				if d <= float(e.hit_radius) + 2.4:
+					var crit := randf() < 0.25
+					e.take_hit(dmg * (1.5 if crit else 1.0), aim_dir * 10.5, crit, 2.5)
+					if not e.alive and GameState.has_talent("lumberjack_vigor"):
+						GameState.heal_hp(6.0)
+	if _world != null:
+		_handle_gather_result(_world.hit_gather_node(hit_center, 2.8, 3, 5))
+
+
+func _cast_throwing_axe() -> void:
+	if not GameState.can_cast_skill("R", 20.0):
+		if not GameState.is_skill_unlocked("R"):
+			GameState.toast_requested.emit("技能未解锁：回旋飞斧 (R)", "按 N 打开天赋树解锁「手斧 · 狂林」终极天赋", Color(0.98, 0.72, 0.42))
+		return
+	GameState.consume_skill("R", 20.0, 9.0)
+	_start_action("axe_chop", 0.36)
+	AudioSynth.play_sword_swing()
+	var dmg := float(GameState.get_base_atk()) * 1.5 * GameState.get_axe_damage_mult()
+	_fire_arrow(aim_dir, dmg, 8.5, 22.0, 12, 1.5, false, Color("#ffaa4c"), 1.05, "boomerang_axe", self)
+
+
+func _cast_earth_shatter() -> void:
+	if not GameState.can_cast_skill("Q", 14.0):
+		if not GameState.is_skill_unlocked("Q"):
+			GameState.toast_requested.emit("技能未解锁：碎岩震地 (Q)", "按 N 打开天赋树解锁「矿镐 · 碎岩」分支", Color(0.96, 0.84, 0.44))
+		return
+	GameState.consume_skill("Q", 14.0, 6.0)
+	_start_action("pick_slam_heavy", 0.48)
+	AudioSynth.play_earth_slam()
+	if _vfx != null:
+		_vfx.spawn_shockwave_ring(position, 4.0, Color("#ffd15c"), 0.40)
+		_vfx.spawn_burst(position + Vector3(0, 0.4, 0), Color("#f2c46d"), 12, 4.6, 11.0, 0.85)
+	if _enemies_provider.is_valid():
+		var dmg := float(GameState.get_base_atk()) * 1.60 * GameState.get_pick_damage_mult()
+		for e in _enemies_provider.call():
+			if is_instance_valid(e) and e.alive:
+				var dv := Vector3(e.position.x - position.x, 0.0, e.position.z - position.z)
+				if dv.length() <= float(e.hit_radius) + 4.0:
+					var push := dv.normalized() if dv.length_squared() > 0.01 else aim_dir
+					e.take_hit(dmg, push * 11.5, false, 1.8)
+	if _world != null:
+		_handle_gather_result(_world.hit_gather_node(position, 3.8, 4, 5))
+
+
+func _cast_meteor_strike() -> void:
+	if not GameState.can_cast_skill("R", 24.0):
+		if not GameState.is_skill_unlocked("R"):
+			GameState.toast_requested.emit("技能未解锁：崩山落镐 (R)", "按 N 打开天赋树解锁「矿镐 · 碎岩」终极天赋", Color(0.96, 0.84, 0.44))
+		return
+	GameState.consume_skill("R", 24.0, 11.0)
+	_start_action("pick_slam_heavy", 0.52)
+	_jump_vel = 6.2 * GameState.get_jump_mult()
+	jump_height = maxf(jump_height, 0.05)
+	_was_airborne = true
+	_backflip_vel = aim_dir * 8.5
+	_backflip_timer = 0.22
+	AudioSynth.play_earth_slam()
+
+	var origin := position + Vector3(0.0, 0.86, 0.0)
+	var max_dist := 6.4
+	var space := get_world_3d().direct_space_state
+	if space != null:
+		var q := PhysicsRayQueryParameters3D.create(origin, origin + aim_dir * max_dist, 1 << 3)
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			max_dist = maxf(1.2, origin.distance_to(hit["position"] as Vector3) - 0.5)
+
+	var hit_ids: Dictionary = {}
+	var dmg := float(GameState.get_base_atk()) * 2.35 * GameState.get_pick_damage_mult()
+	for step_d in [2.0, 4.2, 6.4]:
+		if float(step_d) > max_dist + 0.4:
+			break
+		var rp := position + aim_dir * minf(float(step_d), max_dist)
+		rp.y = WorldMath.get_height(rp.x, rp.z)
+		if _vfx != null:
+			_vfx.spawn_shockwave_ring(rp, 2.3, Color("#ff9b42"), 0.42)
+			_vfx.spawn_burst(rp + Vector3(0, 0.4, 0), Color("#ffd278"), 8, 4.0, 10.0, 0.8)
+		if _enemies_provider.is_valid():
+			for e in _enemies_provider.call():
+				if is_instance_valid(e) and e.alive:
+					var eid: int = e.get_instance_id()
+					if hit_ids.has(eid):
+						continue
+					var dv := Vector3(e.position.x - rp.x, 0.0, e.position.z - rp.z)
+					if dv.length() <= float(e.hit_radius) + 2.3:
+						hit_ids[eid] = true
+						e.take_hit(dmg, aim_dir * 13.5, true, 2.2)
+		if _world != null:
+			_handle_gather_result(_world.hit_gather_node(rp, 2.5, 4, 5))
+
+
 func _cast_multishot() -> void:
 	if not GameState.can_cast_skill("Q", 12.0):
 		if not GameState.is_skill_unlocked("Q"):
-			GameState.toast_requested.emit("技能未解锁：多重箭 (Q)", "按 N 打开天赋树消耗 1 天赋点解锁", Color(0.95, 0.82, 0.42))
+			GameState.toast_requested.emit("技能未解锁：多重箭 (Q)", "按 N 打开天赋树解锁「长弓 · 风矢」分支", Color(0.95, 0.82, 0.42))
 		return
 	GameState.consume_skill("Q", 12.0, 5.0)
-	GameState.set_active_slot(2)
 	_bow_aim_hold = 0.85
 	_bow_recoil = 1.25
 	_bow_draw = 0.0
@@ -963,28 +1195,43 @@ func _cast_multishot() -> void:
 func _cast_backflip_shot() -> void:
 	if not GameState.can_cast_skill("E", 10.0):
 		if not GameState.is_skill_unlocked("E"):
-			GameState.toast_requested.emit("技能未解锁：后跃射击 (E)", "按 N 打开天赋树解锁守林分支", Color(0.95, 0.82, 0.42))
+			GameState.toast_requested.emit("技能未解锁：灵动后跃 (E)", "按 N 打开天赋树解锁「通用 · 守林灵动」分支", Color(0.95, 0.82, 0.42))
 		return
 	GameState.consume_skill("E", 10.0, 6.0)
-	GameState.set_active_slot(2)
-	_bow_aim_hold = 0.85
-	_bow_recoil = 1.15
-	_bow_draw = 0.0
 	AudioSynth.play_jump()
-	AudioSynth.play_bow_shoot(false)
 	_jump_vel = 7.8 * GameState.get_jump_mult()
 	jump_height = maxf(jump_height, 0.05)
 	_was_airborne = true
 	_backflip_vel = -aim_dir * 13.5
 	_backflip_timer = 0.26
-	var dmg := float(GameState.get_base_atk()) * 1.15
-	_fire_arrow(aim_dir, dmg, 7.5, 30.0, 1, 3.5, false, Color("#7ef2ff"), 1.2)
+
+	if GameState.active_slot == 2:
+		_bow_aim_hold = 0.85
+		_bow_recoil = 1.15
+		_bow_draw = 0.0
+		AudioSynth.play_bow_shoot(false)
+		var dmg := float(GameState.get_base_atk()) * 1.15
+		_fire_arrow(aim_dir, dmg, 7.5, 30.0, 1, 3.5, false, Color("#7ef2ff"), 1.2)
+	else:
+		# Melee/Tool weapons keep equipped tool & sweep a defensive slowing wind slash!
+		_start_action("sword_b", 0.30)
+		AudioSynth.play_sword_swing()
+		if _vfx != null:
+			_vfx.spawn_slash_arc(position + Vector3(0, 0.92, 0), aim_dir, Color("#7ef2ff"), 2.75, false)
+		var hit_center := position + aim_dir * 1.5
+		if _enemies_provider.is_valid():
+			var dmg := float(GameState.get_base_atk()) * 1.05
+			for e in _enemies_provider.call():
+				if is_instance_valid(e) and e.alive:
+					var d := Vector2(e.position.x - hit_center.x, e.position.z - hit_center.z).length()
+					if d <= float(e.hit_radius) + 2.6:
+						e.take_hit(dmg, aim_dir * 8.5, false, 3.0)
 
 
 func _cast_nature_heal() -> void:
 	if not GameState.can_cast_skill("G", 18.0):
 		if not GameState.is_skill_unlocked("G"):
-			GameState.toast_requested.emit("技能未解锁：自然愈合 (G)", "按 N 打开天赋树解锁守林分支", Color(0.95, 0.82, 0.42))
+			GameState.toast_requested.emit("技能未解锁：自然愈合 (G)", "按 N 打开天赋树解锁「通用 · 守林灵动」分支", Color(0.95, 0.82, 0.42))
 		return
 	GameState.consume_skill("G", 18.0, 16.0)
 	_start_action("cast_heal", 0.55)
@@ -997,10 +1244,9 @@ func _cast_nature_heal() -> void:
 func _cast_piercing_sun() -> void:
 	if not GameState.can_cast_skill("R", 25.0):
 		if not GameState.is_skill_unlocked("R"):
-			GameState.toast_requested.emit("技能未解锁：贯日蓄力箭 (R)", "按 N 打开天赋树解锁游侠终极天赋", Color(0.95, 0.82, 0.42))
+			GameState.toast_requested.emit("技能未解锁：贯日蓄力箭 (R)", "按 N 打开天赋树解锁「长弓 · 风矢」终极天赋", Color(0.95, 0.82, 0.42))
 		return
 	GameState.consume_skill("R", 25.0, 12.0)
-	GameState.set_active_slot(2)
 	_bow_aim_hold = 0.95
 	_bow_recoil = 1.45
 	_bow_draw = 0.0
@@ -1018,8 +1264,11 @@ func _fire_arrow(
 	slow_sec: float,
 	crit: bool,
 	col: Color,
-	scl: float
+	scl: float,
+	proj_kind: String = "arrow",
+	return_target: Node3D = null
 ) -> void:
 	if _spawn_arrow_cb.is_valid():
-		var origin := position + Vector3(0, jump_height + 1.0, 0) + dir * 0.7
-		_spawn_arrow_cb.call(origin, dir, dmg, kb, spd, pierce, slow_sec, crit, col, scl)
+		# Spawn from hero chest center so arrows NEVER start inside walls/trees/boulders right in front!
+		var origin := position + Vector3(0.0, jump_height + 0.68, 0.0)
+		_spawn_arrow_cb.call(origin, dir, dmg, kb, spd, pierce, slow_sec, crit, col, scl, proj_kind, return_target)

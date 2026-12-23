@@ -75,18 +75,57 @@ const WEAPON_SLOTS := {
 }
 
 const TALENT_DB := {
-	"multishot": {
-		"name": "多重箭",
-		"branch": "游侠 · 风矢",
+	# === Slot 1: Silver-Edge Iron Sword ===
+	"whirlwind_slash": {
+		"name": "旋风圆舞斩",
+		"short": "旋风",
+		"branch": "铁剑 · 剑术",
+		"weapon_slot": 1,
 		"prereq": "",
 		"skill_key": "Q",
 		"mp": 12,
 		"cd": 5.0,
-		"desc": "解锁 Q 技能：扇形齐射 3 支穿透风轨箭（MP 12，CD 5s）。"
+		"desc": "铁剑 Q 技能：360° 旋风圆舞斩，对周围 3.4 米敌人造成 1.55× 伤害并强力击退（MP 12，CD 5s）。"
+	},
+	"keen_edge": {
+		"name": "锋锐连斩",
+		"short": "",
+		"branch": "铁剑 · 剑术",
+		"weapon_slot": 1,
+		"prereq": "whirlwind_slash",
+		"skill_key": "",
+		"mp": 0,
+		"cd": 0.0,
+		"desc": "被动：铁剑攻速 +20%，暴击率 +15%，每次铁剑命中回复 3 点法力。"
+	},
+	"sword_wave": {
+		"name": "裂风剑气",
+		"short": "剑气",
+		"branch": "铁剑 · 剑术",
+		"weapon_slot": 1,
+		"prereq": "keen_edge",
+		"skill_key": "R",
+		"mp": 22,
+		"cd": 10.0,
+		"desc": "铁剑 R 技能：挥出贯穿裂风剑气，造成 2.2× 伤害与强击退，遇墙体阻挡消散（MP 22，CD 10s）。"
+	},
+	# === Slot 2: Wind Recurve Bow ===
+	"multishot": {
+		"name": "多重箭",
+		"short": "多重",
+		"branch": "长弓 · 风矢",
+		"weapon_slot": 2,
+		"prereq": "",
+		"skill_key": "Q",
+		"mp": 12,
+		"cd": 5.0,
+		"desc": "长弓 Q 技能：扇形齐射 3 支穿透风轨箭（MP 12，CD 5s）。"
 	},
 	"swift_wind": {
 		"name": "疾风迅步",
-		"branch": "游侠 · 风矢",
+		"short": "",
+		"branch": "长弓 · 风矢",
+		"weapon_slot": 2,
 		"prereq": "multishot",
 		"skill_key": "",
 		"mp": 0,
@@ -95,25 +134,100 @@ const TALENT_DB := {
 	},
 	"piercing_sun": {
 		"name": "贯日蓄力箭",
-		"branch": "游侠 · 风矢",
+		"short": "贯日",
+		"branch": "长弓 · 风矢",
+		"weapon_slot": 2,
 		"prereq": "swift_wind",
 		"skill_key": "R",
 		"mp": 25,
 		"cd": 12.0,
-		"desc": "解锁 R 技能：发射强力贯穿金色风箭，造成 2.4× 伤害与强击退（MP 25，CD 12s）。"
+		"desc": "长弓 R 技能：发射强力贯穿金色风箭，造成 2.4× 伤害与强击退（MP 25，CD 12s）。"
 	},
+	# === Slot 3: Forester Axe ===
+	"timber_cleave": {
+		"name": "裂木重劈",
+		"short": "重劈",
+		"branch": "手斧 · 狂林",
+		"weapon_slot": 3,
+		"prereq": "",
+		"skill_key": "Q",
+		"mp": 12,
+		"cd": 5.5,
+		"desc": "手斧 Q 技能：跃步裂木重劈，前方大范围 1.85× 伤害与 2.5 秒减速，并一击劈碎附近浆果/树枝采集点（MP 12，CD 5.5s）。"
+	},
+	"lumberjack_vigor": {
+		"name": "伐木蛮力",
+		"short": "",
+		"branch": "手斧 · 狂林",
+		"weapon_slot": 3,
+		"prereq": "timber_cleave",
+		"skill_key": "",
+		"mp": 0,
+		"cd": 0.0,
+		"desc": "被动：手斧伤害 +22%，伐木/采莓效率翻倍且 50% 概率额外产出，手斧击杀回复 6 HP。"
+	},
+	"throwing_axe": {
+		"name": "回旋飞斧",
+		"short": "飞斧",
+		"branch": "手斧 · 狂林",
+		"weapon_slot": 3,
+		"prereq": "lumberjack_vigor",
+		"skill_key": "R",
+		"mp": 20,
+		"cd": 9.0,
+		"desc": "手斧 R 技能：掷出回旋飞斧穿透敌人（去程 1.5× / 回程 1.3× 伤害），撞击障碍自动弹回手中（MP 20，CD 9s）。"
+	},
+	# === Slot 4: Miner's Pickaxe ===
+	"earth_shatter": {
+		"name": "碎岩震地",
+		"short": "震地",
+		"branch": "矿镐 · 碎岩",
+		"weapon_slot": 4,
+		"prereq": "",
+		"skill_key": "Q",
+		"mp": 14,
+		"cd": 6.0,
+		"desc": "矿镐 Q 技能：双手重砸引发 4 米震地冲击波，造成 1.6× 伤害、强击退与 1.8 秒减速，并震碎附近矿石（MP 14，CD 6s）。"
+	},
+	"ore_prospector": {
+		"name": "探矿专家",
+		"short": "",
+		"branch": "矿镐 · 碎岩",
+		"weapon_slot": 4,
+		"prereq": "earth_shatter",
+		"skill_key": "",
+		"mp": 0,
+		"cd": 0.0,
+		"desc": "被动：矿镐伤害 +25% 且普攻附带 1.2 秒迟缓；采矿必额外获得 +1 原铁矿石（20% 概率额外掘出野蜂的结晶）。"
+	},
+	"meteor_strike": {
+		"name": "崩山落镐",
+		"short": "崩山",
+		"branch": "矿镐 · 碎岩",
+		"weapon_slot": 4,
+		"prereq": "ore_prospector",
+		"skill_key": "R",
+		"mp": 24,
+		"cd": 11.0,
+		"desc": "矿镐 R 技能：腾跃崩山落镐，向前轰出三段地裂冲击波造成 2.35× 伤害与超强击退（MP 24，CD 11s）。"
+	},
+	# === Universal Survival & Mobility ===
 	"backflip_shot": {
-		"name": "后跃射击",
-		"branch": "守林 · 灵动",
+		"name": "灵动后跃",
+		"short": "后跃",
+		"branch": "通用 · 守林",
+		"weapon_slot": 0,
 		"prereq": "",
 		"skill_key": "E",
 		"mp": 10,
 		"cd": 6.0,
-		"desc": "解锁 E 技能：向后轻盈腾跃拉开距离，同时朝前方射出减速风箭（MP 10，CD 6s）。"
+		"desc": "全武器 E 技能：向后轻盈腾跃拉开距离；持弓时射出减速风箭，持剑/斧/镐时挥出防身减速风刃（MP 10，CD 6s）。"
 	},
 	"nimble_leap": {
 		"name": "健步越篱",
-		"branch": "守林 · 灵动",
+		"short": "",
+		"branch": "通用 · 守林",
+		"weapon_slot": 0,
 		"prereq": "backflip_shot",
 		"skill_key": "",
 		"mp": 0,
@@ -122,16 +236,21 @@ const TALENT_DB := {
 	},
 	"nature_heal": {
 		"name": "自然愈合",
-		"branch": "守林 · 灵动",
+		"short": "愈合",
+		"branch": "通用 · 守林",
+		"weapon_slot": 0,
 		"prereq": "nimble_leap",
 		"skill_key": "G",
 		"mp": 18,
 		"cd": 16.0,
-		"desc": "解锁 G 技能：展开 5 秒草木微光结界，持续回复总计 45 HP 并轻击退近身敌人。"
+		"desc": "全武器 G 技能：展开 5 秒草木微光结界，持续回复总计 45 HP 并轻击退近身敌人（MP 18，CD 16s）。"
 	},
+	# === Universal Gathering & Wealth ===
 	"treasure_sense": {
 		"name": "寻宝直觉",
-		"branch": "旅人 · 采集与财富",
+		"short": "",
+		"branch": "通用 · 旅人",
+		"weapon_slot": 0,
 		"prereq": "",
 		"skill_key": "",
 		"mp": 0,
@@ -140,7 +259,9 @@ const TALENT_DB := {
 	},
 	"bounty_hunter": {
 		"name": "赏金猎人",
-		"branch": "旅人 · 采集与财富",
+		"short": "",
+		"branch": "通用 · 旅人",
+		"weapon_slot": 0,
 		"prereq": "treasure_sense",
 		"skill_key": "",
 		"mp": 0,
@@ -345,21 +466,66 @@ func get_commission_mult() -> float:
 	return 1.20 if has_talent("bounty_hunter") else 1.0
 
 
+func get_sword_cd() -> float:
+	return 0.27 if has_talent("keen_edge") else 0.34
+
+
+func get_sword_crit_chance() -> float:
+	return 0.33 if has_talent("keen_edge") else 0.18
+
+
+func get_axe_damage_mult() -> float:
+	return 1.22 if has_talent("lumberjack_vigor") else 1.0
+
+
+func get_pick_damage_mult() -> float:
+	return 1.25 if has_talent("ore_prospector") else 1.0
+
+
 func has_talent(talent_id: String) -> bool:
 	return unlocked_talents.get(talent_id, false)
 
 
-func is_skill_unlocked(key: String) -> bool:
+func get_skill_talent_id(key: String, slot: int = -1) -> String:
+	var s := active_slot if slot < 1 else slot
 	match key:
 		"Q":
-			return has_talent("multishot")
+			match s:
+				1: return "whirlwind_slash"
+				2: return "multishot"
+				3: return "timber_cleave"
+				4: return "earth_shatter"
 		"E":
-			return has_talent("backflip_shot")
+			return "backflip_shot"
 		"G":
-			return has_talent("nature_heal")
+			return "nature_heal"
 		"R":
-			return has_talent("piercing_sun")
-	return false
+			match s:
+				1: return "sword_wave"
+				2: return "piercing_sun"
+				3: return "throwing_axe"
+				4: return "meteor_strike"
+	return ""
+
+
+func get_skill_hud_info(key: String, slot: int = -1) -> Dictionary:
+	var tid := get_skill_talent_id(key, slot)
+	if tid == "" or not TALENT_DB.has(tid):
+		return {"id": "", "name": key, "short": key, "desc": "", "mp": 0.0, "cd": 0.0}
+	var d: Dictionary = TALENT_DB[tid]
+	return {
+		"id": tid,
+		"name": String(d.get("name", key)),
+		"short": String(d.get("short", key)),
+		"desc": String(d.get("desc", "")),
+		"mp": float(d.get("mp", 0.0)),
+		"cd": float(d.get("cd", 0.0))
+	}
+
+
+func is_skill_unlocked(key: String, slot: int = -1) -> bool:
+	var tid := get_skill_talent_id(key, slot)
+	return tid != "" and has_talent(tid)
 
 
 func can_unlock_talent(talent_id: String) -> bool:
@@ -383,6 +549,21 @@ func unlock_talent(talent_id: String) -> bool:
 	talents_changed.emit()
 	stats_changed.emit()
 	return true
+
+
+func reset_talents() -> int:
+	var refunded := 0
+	for tid in unlocked_talents.keys():
+		if bool(unlocked_talents[tid]):
+			refunded += 1
+	if refunded <= 0:
+		return 0
+	unlocked_talents.clear()
+	talent_points += refunded
+	toast_requested.emit("已重置全部天赋", "已返还 %d 点天赋点，可重新自由搭配流派" % refunded, Color(0.95, 0.86, 0.45))
+	talents_changed.emit()
+	stats_changed.emit()
+	return refunded
 
 
 func set_active_slot(slot: int) -> void:
@@ -467,7 +648,7 @@ func add_xp(amount: int) -> void:
 		return
 	xp += amount
 	var leveled := false
-	while xp >= get_exp_to_next() and level < 10:
+	while xp >= get_exp_to_next() and level < 20:
 		xp -= get_exp_to_next()
 		level += 1
 		talent_points += 1

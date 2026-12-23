@@ -408,7 +408,7 @@ func _build_bottom_left() -> void:
 		p.add_child(cd_lbl)
 
 		s_group.add_child(p)
-		_skill_nodes[k] = {"panel": p, "cd_lbl": cd_lbl, "vb": vb}
+		_skill_nodes[k] = {"panel": p, "cd_lbl": cd_lbl, "vb": vb, "title_lbl": l2}
 	bar.add_child(s_group)
 
 	# 2 Slim Consumable Slots (Red Potion [F] + Berry)
@@ -553,10 +553,16 @@ func _refresh_weapons(active_slot: int) -> void:
 			btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color(0.32, 0.25, 0.16, 0.88), Color("#f5d76e"), 8, 2, 2, 2))
 		else:
 			btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color(0.14, 0.17, 0.14, 0.70), Color(0.76, 0.74, 0.58, 0.30), 8, 1, 2, 2))
+	_refresh_skills()
 
 
 func _refresh_skills() -> void:
-	pass # Driven continuously in update_hud
+	for key in _skill_nodes.keys():
+		var info := GameState.get_skill_hud_info(String(key))
+		var title_lbl: Label = _skill_nodes[key]["title_lbl"]
+		var panel: PanelContainer = _skill_nodes[key]["panel"]
+		title_lbl.text = String(info.get("short", ""))
+		panel.tooltip_text = "%s (%s)\n%s" % [String(info.get("name", "")), String(key), String(info.get("desc", ""))]
 
 
 func _refresh_clock() -> void:

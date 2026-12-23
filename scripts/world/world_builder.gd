@@ -117,6 +117,9 @@ func update_world(delta: float, player_pos: Vector3, camera_pos: Vector3, focus_
 				g["alive"] = true
 				g["hp"] = int(g["max_hp"])
 				(g["node"] as Node3D).visible = true
+				var col_node: CollisionShape3D = g.get("collider", null)
+				if col_node != null:
+					col_node.set_deferred("disabled", false)
 
 	update_day_night(GameState.time_hours)
 
@@ -183,14 +186,18 @@ func get_nearest_interactable(pos: Vector3, max_dist: float = 3.6) -> Dictionary
 	return best
 
 
-func hit_gather_node(pos: Vector3, radius: float, tool_slot: int) -> Dictionary:
+func hit_gather_node(pos: Vector3, radius: float, tool_slot: int, bonus_dmg: int = 0) -> Dictionary:
 	for g in gather_nodes:
 		if not bool(g["alive"]):
 			continue
 		var gp: Vector3 = g["pos"]
 		if Vector2(gp.x - pos.x, gp.z - pos.z).length() <= radius:
 			var preferred := int(g["preferred_slot"])
-			var dmg := 2 if tool_slot == preferred else 1
+			var dmg := (2 if tool_slot == preferred else 1) + bonus_dmg
+			if tool_slot == 3 and preferred == 3 and GameState.has_talent("lumberjack_vigor"):
+				dmg += 2
+			if tool_slot == 4 and preferred == 4 and GameState.has_talent("ore_prospector"):
+				dmg += 2
 			g["hp"] = int(g["hp"]) - dmg
 			var n: Node3D = g["node"]
 			var tw := create_tween()
@@ -200,7 +207,18 @@ func hit_gather_node(pos: Vector3, radius: float, tool_slot: int) -> Dictionary:
 				g["alive"] = false
 				g["respawn"] = 28.0
 				n.visible = false
-				return {"hit": true, "destroyed": true, "item": String(g["item"]), "pos": gp}
+				var col_node: CollisionShape3D = g.get("collider", null)
+				if col_node != null:
+					col_node.set_deferred("disabled", true)
+				var yield_count := 1
+				var extra_item := ""
+				if preferred == 3 and GameState.has_talent("lumberjack_vigor") and randf() < 0.5:
+					yield_count = 2
+				elif preferred == 4 and GameState.has_talent("ore_prospector"):
+					yield_count = 2
+					if randf() < 0.20:
+						extra_item = "bee_crystal"
+				return {"hit": true, "destroyed": true, "item": String(g["item"]), "count": yield_count, "extra_item": extra_item, "pos": gp}
 			return {"hit": true, "destroyed": false, "item": String(g["item"]), "pos": gp}
 	return {"hit": false}
 
@@ -433,6 +451,7 @@ func _build_world_boundaries() -> void:
 	bound.name = "WorldBoundary"
 	bound.collision_layer = 1 << 3
 	bound.collision_mask = 0
+	bound.set_meta("surface", "boundary")
 	var sides := [
 		[Vector3(0, 4, -56), Vector3(114, 10, 2)],
 		[Vector3(0, 4, 56), Vector3(114, 10, 2)],
@@ -557,7 +576,7 @@ func _populate_meadow_and_woodland() -> void:
 		add_child(bush)
 		gather_nodes.append({
 			"node": bush, "pos": bush.position, "item": "berry", "preferred_slot": 3,
-			"hp": 2, "max_hp": 2, "alive": true, "respawn": 0.0
+			"hp": 2, "max_hp": 2, "alive": true, "respawn": 0.0, "collider": null
 		})
 
 	var branch_spots := [Vector2(-19.5, 2.0), Vector2(-28.0, -10.0), Vector2(-16.0, -24.0)]
@@ -572,12 +591,12 @@ func _populate_meadow_and_woodland() -> void:
 		add_child(pile)
 		gather_nodes.append({
 			"node": pile, "pos": pile.position, "item": "wood_branch", "preferred_slot": 3,
-			"hp": 2, "max_hp": 2, "alive": true, "respawn": 0.0
+			"hp": 2, "max_hp": 2, "alive": true, "respawn": 0.0, "collider": null
 		})
 
 	var ore_spots := [Vector2(14.0, 2.5), Vector2(-13.0, 19.0), Vector2(34.0, 4.0), Vector2(-22.0, -25.0)]
 	for op in ore_spots:
-		var rock := StyleFactory.create_boulder(0.85, ore_mat, false)
+		var rock := StyleFactory.create_boulder(0.85, ore_mat, true)
 		rock.position = Vector3(op.x, WorldMath.get_height(op.x, op.y), op.y)
 		var glint_mat := StyleFactory.make_cel_mat(Color("#b9d1eb"), 0.45, 0.3)
 		var shard := BoxMesh.new()
@@ -586,7 +605,8 @@ func _populate_meadow_and_woodland() -> void:
 		add_child(rock)
 		gather_nodes.append({
 			"node": rock, "pos": rock.position, "item": "ore_chunk", "preferred_slot": 4,
-			"hp": 3, "max_hp": 3, "alive": true, "respawn": 0.0
+			"hp": 3, "max_hp": 3, "alive": true, "respawn": 0.0,
+			"collider": rock.get_node_or_null("ObstacleBody/CollisionShape3D")
 		})
 
 	# 7. Signature fluffy sunlit yellow-green flower bushes (like Elvia opening meadow!)

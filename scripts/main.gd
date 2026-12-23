@@ -25,8 +25,12 @@ var _cam_zoom: float = 18.5
 var _town_entered_once: bool = false
 var _smoke_test_mode: bool = false
 var _smoke_frames: int = 0
+var _smoke_assertions_done: bool = false
+var _smoke_phys_ticks: int = 0
+var _smoke_arrows: Array[Dictionary] = []
 var _capture_dir: String = ""
 var _capture_step: int = 0
+var _capture_arrows: Array[WindArrow] = []
 
 
 func _ready() -> void:
@@ -184,12 +188,35 @@ func _process(delta: float) -> void:
 		panels.set_world_context(player.position, enemies)
 
 	# Optional headless automated smoke verification
-	if _smoke_test_mode:
+	if _smoke_test_mode and not _smoke_assertions_done:
 		_smoke_frames += 1
-		if _smoke_frames == 3:
+		if _smoke_frames == 5:
+			_smoke_assertions_done = true
 			_run_smoke_assertions()
 	elif _capture_dir != "":
 		_step_visual_capture()
+
+
+func _physics_process(_delta: float) -> void:
+	if _smoke_test_mode and _smoke_assertions_done and not _smoke_arrows.is_empty():
+		_smoke_phys_ticks += 1
+		if _smoke_phys_ticks >= 25:
+			for entry in _smoke_arrows:
+				var a: WindArrow = entry["arrow"]
+				var label: String = entry["label"]
+				var expect_surf: String = entry["surface"]
+				var max_z: float = float(entry["max_z"])
+				assert(is_instance_valid(a), "Arrow freed prematurely: " + label)
+				assert(a.is_stuck, "Arrow passed through obstacle (%s) at pos=%s" % [label, str(a.position)])
+				assert(a.stuck_surface == expect_surf, "Arrow surface mismatch (%s): got %s expected %s" % [label, a.stuck_surface, expect_surf])
+				assert(a.position.z <= max_z, "Arrow penetrated past obstacle center (%s): z=%.2f > %.2f" % [label, a.position.z, max_z])
+			print("ARROW_COLLISION_VERIFIED count=%d surfaces=stone,foliage,wood" % _smoke_arrows.size())
+			_smoke_arrows.clear()
+			print("SMOKE_TEST_PASSED lv=%d hp=%d mp=%d gold=%d enemies=%d interactables=%d npcs=%d aggro=%d" % [
+				GameState.level, GameState.get_max_hp(), GameState.get_max_mp(), GameState.gold,
+				enemies.size(), world_builder.interactables.size(), world_builder.town_npc_rigs.size(), GameState.active_aggro_count
+			])
+			get_tree().quit(0)
 
 
 func _update_camera(lerp_amt: float) -> void:
@@ -288,11 +315,14 @@ func _spawn_wind_arrow(
 	slow_sec: float,
 	crit: bool,
 	col: Color,
-	scl: float
-) -> void:
+	scl: float,
+	proj_kind: String = "arrow",
+	return_target: Node3D = null
+) -> WindArrow:
 	var arrow := WindArrow.new()
 	projectiles_container.add_child(arrow)
-	arrow.setup(origin, dir, dmg, kb, spd, pierce, slow_sec, crit, col, vfx, Callable(self, "_get_enemies"), scl)
+	arrow.setup(origin, dir, dmg, kb, spd, pierce, slow_sec, crit, col, vfx, Callable(self, "_get_enemies"), scl, proj_kind, return_target)
+	return arrow
 
 
 func _spawn_loot_drop(world_pos: Vector3, item_id: String, count: int) -> void:
@@ -341,10 +371,47 @@ func _run_smoke_assertions() -> void:
 	assert(GameState.level == 1 and GameState.get_max_hp() == 106 and GameState.get_max_mp() == 47, "Lv.1 formula mismatch")
 	assert(GameState.gold == 4 and GameState.talent_points == 1, "Initial gold/talent mismatch")
 	assert(GameState.unlock_talent("multishot"), "Should unlock Q multishot with initial talent point")
-	assert(GameState.is_skill_unlocked("Q"), "Q skill should be unlocked")
+	assert(GameState.is_skill_unlocked("Q", 2), "Bow Q skill should be unlocked")
+	assert(not GameState.is_skill_unlocked("Q", 1), "Sword Q should remain locked initially")
 
-	# 2. Verify WindArrow projectile spawn & Wild Bee hive group alert + first-time tutorial trigger
-	_spawn_wind_arrow(player.position + Vector3(0, 1.0, 0), Vector3.FORWARD, 18.0, 5.0, 28.0, 1, 0.0, false, Color("#d8ff6e"), 1.0)
+	# 2. Verify all 4 weapon talent branches, dynamic HUD switching, casting, and free reset!
+	GameState.talent_points += 12
+	for tid in [
+		"whirlwind_slash", "keen_edge", "sword_wave",
+		"timber_cleave", "lumberjack_vigor", "throwing_axe",
+		"earth_shatter", "ore_prospector", "meteor_strike"
+	]:
+		assert(GameState.unlock_talent(tid), "Failed to unlock weapon talent: " + tid)
+
+	var expected_hud := {
+		1: ["旋风", "剑气"],
+		2: ["多重", "贯日"],
+		3: ["重劈", "飞斧"],
+		4: ["震地", "崩山"]
+	}
+	for slot in [1, 2, 3, 4]:
+		GameState.set_active_slot(slot)
+		var q_info := GameState.get_skill_hud_info("Q")
+		var r_info := GameState.get_skill_hud_info("R")
+		assert(String(q_info["short"]) == expected_hud[slot][0], "Q HUD mismatch on slot %d" % slot)
+		assert(String(r_info["short"]) == expected_hud[slot][1], "R HUD mismatch on slot %d" % slot)
+		GameState.mp = float(GameState.get_max_mp())
+		GameState.skill_cooldowns["Q"] = 0.0
+		GameState.skill_cooldowns["R"] = 0.0
+		player._cast_skill_q()
+		player._cast_skill_r()
+		player._attack_cd = 0.0
+		player._perform_primary_attack()
+		player.step_player(0.05, true)
+	GameState.set_active_slot(2)
+
+	var pts_before_reset := GameState.talent_points
+	var refunded := GameState.reset_talents()
+	assert(refunded == 10, "Expected 10 refunded talents, got %d" % refunded)
+	assert(GameState.talent_points == pts_before_reset + 10, "Talent points refund mismatch")
+	assert(GameState.unlock_talent("multishot"), "Should re-unlock multishot after reset")
+
+	# 3. Verify Wild Bee hive group alert + first-time tutorial trigger
 	var bee: EnemyActor = null
 	for e in enemies:
 		if e.kind == "wild_bee":
@@ -355,13 +422,13 @@ func _run_smoke_assertions() -> void:
 	assert(GameState.alert_tutorial_shown, "Alert tutorial should trigger on first wild bee aggro")
 	assert(GameState.active_aggro_count >= 2, "Hive group aggro should alert partner bee too")
 
-	# 3. Verify all 12 system & town modal panels open and render cleanly
+	# 4. Verify all 12 system & town modal panels open and render cleanly
 	for pid in ["inventory", "character", "map", "quests", "talents", "settings", "board", "shop", "mayor", "inn", "campfire", "sign"]:
 		panels.open_panel(pid)
 		assert(panels.is_open() and panels.active_panel == pid, "Panel failed to open: " + pid)
 	panels.close_panel()
 
-	# 4. Simulate killing 5 slimes -> triggers Lv.2 & auto-completes '赶走草甸的史莱姆'
+	# 5. Simulate killing 5 slimes -> triggers Lv.2 & auto-completes '赶走草甸的史莱姆'
 	for i in 5:
 		GameState.add_xp(14)
 		GameState.notify_enemy_killed("meadow_slime")
@@ -370,26 +437,24 @@ func _run_smoke_assertions() -> void:
 	assert(GameState.get_max_hp() == 106 + (GameState.level - 1) * 16, "HP formula mismatch")
 	assert(GameState.get_max_mp() == 47 + (GameState.level - 1) * 7, "MP formula mismatch")
 
-	# 5. Verify all 4 weapon/tool attack animations & upgraded Elvia Town NPC rigs
+	# 6. Verify 3 detailed town NPC rigs + Save & Load JSON
 	assert(world_builder.town_npc_rigs.size() == 3, "Expected 3 detailed town NPC rigs")
-	for slot in [1, 2, 3, 4]:
-		GameState.set_active_slot(slot)
-		player._attack_cd = 0.0
-		player._perform_primary_attack()
-		player.step_player(0.05, true)
-	GameState.set_active_slot(2)
-
-	# 6. Verify Save & Load JSON
 	assert(GameState.save_game(player.position), "Save JSON failed")
 	assert(GameState.load_game(), "Load JSON failed")
-	# Clean up test save file so player starts fresh
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(GameState.SAVE_PATH))
 
-	print("SMOKE_TEST_PASSED lv=%d hp=%d mp=%d gold=%d enemies=%d interactables=%d npcs=%d aggro=%d" % [
-		GameState.level, GameState.get_max_hp(), GameState.get_max_mp(), GameState.gold,
-		enemies.size(), world_builder.interactables.size(), world_builder.town_npc_rigs.size(), GameState.active_aggro_count
-	])
-	get_tree().quit(0)
+	# 7. Launch 3 physics-raycast arrows straight into Boulder (stone), Hedge (foliage), and Tree (wood)!
+	# Verified in _physics_process after 25 physics ticks!
+	_smoke_arrows.clear()
+	_smoke_phys_ticks = 0
+	var a_stone := _spawn_wind_arrow(Vector3(-7.5, WorldMath.get_height(-7.5, 13.0) + 0.68, 13.0), Vector3(0.0, 0.0, 1.0), 16.0, 5.0, 28.0, 1, 0.0, false, Color("#d8ff6e"), 1.0)
+	var a_hedge := _spawn_wind_arrow(Vector3(5.0, WorldMath.get_height(5.0, 13.2) + 0.68, 13.2), Vector3(0.0, 0.0, 1.0), 16.0, 5.0, 28.0, 1, 0.0, false, Color("#d8ff6e"), 1.0)
+	var a_wood := _spawn_wind_arrow(Vector3(-10.5, WorldMath.get_height(-10.5, 18.0) + 0.68, 18.0), Vector3(0.0, 0.0, 1.0), 16.0, 5.0, 28.0, 1, 0.0, false, Color("#d8ff6e"), 1.0)
+	_smoke_arrows = [
+		{"arrow": a_stone, "label": "meadow_boulder", "surface": "stone", "max_z": 16.5},
+		{"arrow": a_hedge, "label": "practice_hedge", "surface": "foliage", "max_z": 16.5},
+		{"arrow": a_wood, "label": "meadow_tree", "surface": "wood", "max_z": 22.0}
+	]
 
 
 func _step_visual_capture() -> void:
@@ -400,105 +465,99 @@ func _step_visual_capture() -> void:
 		hud._toast_queue.clear()
 		GameState.time_hours = 15.5
 		GameState.time_changed.emit()
-		# Shot 1: Hero full charged Bow Draw pose (side-on torso, extended bow arm, drawing hand on V-string, glowing arrow!)
+		# Shot 1: Arrows realistically embedded in BOTH roadside boulder (stone) and shade tree (wood)!
 		player.capture_freeze = true
 		GameState.set_active_slot(2)
-		var st := WorldMath.START_POS + Vector2(-1.5, 2.0)
-		player.position = Vector3(st.x, WorldMath.get_height(st.x, st.y), st.y)
-		player.aim_dir = Vector3(0.86, 0.0, 0.51).normalized()
+		var hp := Vector2(-8.6, 19.6)
+		player.position = Vector3(hp.x, WorldMath.get_height(hp.x, hp.y), hp.y)
+		player.aim_dir = Vector3(0.32, 0.0, -0.95).normalized()
 		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
-		player._is_charging = true
-		player._charge_time = 0.60
-		player._bow_aim_hold = 1.0
-		player._bow_draw = 1.0
-		player._charge_ring.visible = true
-		player._charge_ring.scale = Vector3.ONE * 0.78
-		player._animate_limbs(1.0, false, true)
-		player._update_bow_visual(1.0, 0.0, true)
-		_cam_zoom = 8.4
-		_cam_focus = player.position + Vector3(0.25, 0.85, 0.15)
+		_cam_zoom = 12.2
+		_cam_focus = Vector3(-9.6, WorldMath.get_height(-9.6, 17.5) + 0.9, 17.5)
 		_update_camera(1.0)
-	elif _capture_step == 5:
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("01_bow_draw_pose.png"))
-		# Shot 2: Hero mid-Sword combo horizontal cleave + wide white slash VFX!
-		player._is_charging = false
-		player._charge_ring.visible = false
-		GameState.set_active_slot(1)
-		player.aim_dir = Vector3(0.65, 0.0, 0.76).normalized()
-		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
-		player._start_action("sword_a", 0.34)
-		player._action_time = 0.14
-		player._animate_limbs(1.0, false, false)
-		vfx.spawn_slash_arc(player.position + Vector3(0, 0.95, 0), player.aim_dir, Color("#ffffff"), 2.35, false)
-		_cam_zoom = 8.8
-		_cam_focus = player.position + Vector3(0.25, 0.85, 0.2)
-		_update_camera(1.0)
-	elif _capture_step == 7:
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("02_sword_slash_pose.png"))
-		# Shot 3: Hero Forester Axe heavy high-shoulder diagonal woodchop peak!
-		GameState.set_active_slot(3)
-		player.aim_dir = Vector3(0.76, 0.0, 0.65).normalized()
-		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
-		player._start_action("axe_chop", 0.38)
-		player._action_time = 0.12
-		player._animate_limbs(1.0, false, false)
-		_cam_zoom = 8.8
-		_cam_focus = player.position + Vector3(0.2, 0.92, 0.15)
-		_update_camera(1.0)
-	elif _capture_step == 9:
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("03_axe_chop_pose.png"))
-		# Shot 4: Hero Miner's Pickaxe dramatic two-hand overhead mining wind-up!
-		GameState.set_active_slot(4)
-		player.aim_dir = Vector3(0.74, 0.0, 0.67).normalized()
-		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
-		player._start_action("pick_strike", 0.40)
-		player._action_time = 0.14
-		player._animate_limbs(1.0, false, false)
-		_cam_zoom = 8.8
-		_cam_focus = player.position + Vector3(0.2, 0.95, 0.15)
-		_update_camera(1.0)
-	elif _capture_step == 11:
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("04_pick_slam_pose.png"))
-		# Shot 5: Elvia Town Wide Daytime Panorama (half-timbered cottages, well, cauldron campfire, lanterns, NPCs)
-		player.capture_freeze = false
-		GameState.set_active_slot(2)
-		player._action_kind = ""
+		# Fire 2 arrows into boulder (-7.5, 16.5) and 2 arrows into shade tree (-12.2, 17.8) from south side
+		var d_rock := Vector3(-7.5 - hp.x, 0.0, 16.5 - hp.y).normalized()
+		var d_rock2 := Vector3(-7.3 - (hp.x + 0.8), 0.0, 16.5 - (hp.y - 0.1)).normalized()
+		var d_tree := Vector3(-12.2 - hp.x, 0.0, 17.8 - hp.y).normalized()
+		var d_tree2 := Vector3(-12.2 - (hp.x - 0.3), 0.0, 17.9 - (hp.y + 0.5)).normalized()
+		_capture_arrows.clear()
+		_capture_arrows.append(_spawn_wind_arrow(Vector3(hp.x, WorldMath.get_height(hp.x, hp.y) + 0.68, hp.y), d_rock, 16.0, 5.0, 28.0, 1, 0.0, false, Color("#d8ff6e"), 1.0))
+		_capture_arrows.append(_spawn_wind_arrow(Vector3(hp.x + 0.8, WorldMath.get_height(hp.x + 0.8, hp.y - 0.1) + 0.68, hp.y - 0.1), d_rock2, 16.0, 5.0, 28.0, 1, 0.0, false, Color("#ffe866"), 1.2))
+		_capture_arrows.append(_spawn_wind_arrow(Vector3(hp.x, WorldMath.get_height(hp.x, hp.y) + 0.68, hp.y), d_tree, 16.0, 5.0, 28.0, 1, 0.0, false, Color("#d8ff6e"), 1.0))
+		_capture_arrows.append(_spawn_wind_arrow(Vector3(hp.x - 0.3, WorldMath.get_height(hp.x - 0.3, hp.y + 0.5) + 0.68, hp.y + 0.5), d_tree2, 16.0, 5.0, 28.0, 1, 0.0, false, Color("#b8ff66"), 1.15))
+	elif _capture_step == 14:
+		hud._toast_card.visible = false
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("01_arrow_stuck_obstacles.png"))
+		# Shot 2: Expanded 6-Branch Weapon Talent Tree Modal with filter toolbar & Reset button!
+		GameState.talent_points = 12
+		GameState.unlock_talent("whirlwind_slash")
+		GameState.unlock_talent("multishot")
+		GameState.talent_points = 3
+		panels.open_panel("talents")
+	elif _capture_step == 18:
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("02_talent_tree_all_weapons.png"))
+		# Unlock remaining weapon skills for live action captures!
+		panels.close_panel()
+		GameState.talent_points = 15
+		for tid in ["keen_edge", "sword_wave", "swift_wind", "piercing_sun", "timber_cleave", "lumberjack_vigor", "throwing_axe", "earth_shatter", "ore_prospector", "meteor_strike"]:
+			GameState.unlock_talent(tid)
 		hud._toast_card.visible = false
 		hud._toast_active_timer = 0.0
 		hud._toast_queue.clear()
-		GameState.time_hours = 15.5
-		GameState.time_changed.emit()
-		var tp := WorldMath.TOWN_CENTER + Vector2(-0.5, 2.6)
-		player.position = Vector3(tp.x, WorldMath.get_height(tp.x, tp.y), tp.y)
-		player.aim_dir = Vector3(0.0, 0.0, -1.0)
+		player.capture_freeze = true
+		var st := WorldMath.START_POS + Vector2(-1.2, 1.5)
+		player.position = Vector3(st.x, WorldMath.get_height(st.x, st.y), st.y)
+		player.aim_dir = Vector3(0.75, 0.0, 0.66).normalized()
 		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
-		_cam_zoom = 20.5
-		_cam_focus = Vector3(WorldMath.TOWN_CENTER.x, WorldMath.get_height(WorldMath.TOWN_CENTER.x, WorldMath.TOWN_CENTER.y) + 1.0, WorldMath.TOWN_CENTER.y - 1.0)
+		_cam_zoom = 11.8
+		_cam_focus = player.position + Vector3(0.3, 0.85, 0.2)
 		_update_camera(1.0)
-	elif _capture_step == 16:
+		# Shot 3: Sword Q — Whirlwind Slash + cyan shockwave ring + HUD Q 旋风 / R 剑气
+		GameState.set_active_slot(1)
+		GameState.mp = float(GameState.get_max_mp())
+		GameState.skill_cooldowns["Q"] = 0.0
+		player._cast_skill_q()
+		player._action_time = 0.14
+		player._animate_limbs(1.0, false, false)
+	elif _capture_step == 19:
 		hud._toast_card.visible = false
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("05_elvia_town_day.png"))
-		# Shot 6: Close-up of West Town Square (Mayor Eileen, Town Hall w/ banners & flower boxes, Village Well, Notice Board)
-		var tp2 := WorldMath.TOWN_CENTER + Vector2(-3.6, -1.8)
-		player.position = Vector3(tp2.x, WorldMath.get_height(tp2.x, tp2.y), tp2.y)
-		player.aim_dir = Vector3(-0.6, 0.0, -0.8).normalized()
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("03_sword_whirlwind.png"))
+		# Shot 4: Axe R — Spinning Boomerang Throwing Axe mid-flight + HUD Q 重劈 / R 飞斧
+		for c in projectiles_container.get_children():
+			c.queue_free()
+		GameState.set_active_slot(3)
+		GameState.mp = float(GameState.get_max_mp())
+		GameState.skill_cooldowns["R"] = 0.0
+		player.aim_dir = Vector3(0.82, 0.0, 0.57).normalized()
 		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
-		_cam_zoom = 11.4
-		_cam_focus = Vector3(WorldMath.TOWN_CENTER.x - 5.2, WorldMath.get_height(WorldMath.TOWN_CENTER.x - 5.2, WorldMath.TOWN_CENTER.y - 3.6) + 1.0, WorldMath.TOWN_CENTER.y - 3.6)
+		player._action_kind = "axe_chop"
+		player._action_dur = 0.36
+		player._action_time = 0.16
+		player._animate_limbs(1.0, false, false)
+		var axe_p := _spawn_wind_arrow(player.position + Vector3(0.0, 0.72, 0.0), player.aim_dir, 24.0, 8.5, 22.0, 12, 1.5, false, Color("#ffaa4c"), 1.22, "boomerang_axe", player)
+		axe_p.position = player.position + player.aim_dir * 2.55 + Vector3(0.0, 0.78, 0.0)
+		axe_p.set_physics_process(false)
+		GameState.consume_skill("R", 20.0, 9.0)
+		_cam_focus = player.position + player.aim_dir * 1.4 + Vector3(0.0, 0.85, 0.0)
 		_update_camera(1.0)
 	elif _capture_step == 20:
 		hud._toast_card.visible = false
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("06_town_npcs_west.png"))
-		# Shot 7: Close-up of East Town Plaza (Blacksmith Barton w/ hammer & forge, Innkeeper Mira w/ basket & cafe table, Cauldron Campfire)
-		var tp3 := WorldMath.TOWN_CENTER + Vector2(1.4, -0.8)
-		player.position = Vector3(tp3.x, WorldMath.get_height(tp3.x, tp3.y), tp3.y)
-		player.aim_dir = Vector3(0.75, 0.0, -0.66).normalized()
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("04_axe_boomerang.png"))
+		# Shot 5: Pickaxe Q — Earth Shatter Shockwave Slam + HUD Q 震地 / R 崩山
+		for c in projectiles_container.get_children():
+			c.queue_free()
+		GameState.set_active_slot(4)
+		GameState.mp = float(GameState.get_max_mp())
+		GameState.skill_cooldowns["Q"] = 0.0
+		player.aim_dir = Vector3(0.65, 0.0, 0.76).normalized()
 		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
-		_cam_zoom = 11.4
-		_cam_focus = Vector3(WorldMath.TOWN_CENTER.x + 4.8, WorldMath.get_height(WorldMath.TOWN_CENTER.x + 4.8, WorldMath.TOWN_CENTER.y - 1.5) + 1.0, WorldMath.TOWN_CENTER.y - 1.5)
+		player._cast_skill_q()
+		player._action_time = 0.22
+		player._animate_limbs(1.0, false, false)
+		_cam_focus = player.position + Vector3(0.2, 0.85, 0.2)
 		_update_camera(1.0)
-	elif _capture_step == 24:
+	elif _capture_step == 21:
 		hud._toast_card.visible = false
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("07_town_npcs_east.png"))
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("05_pickaxe_shatter.png"))
 		print("VISUAL_CAPTURE_COMPLETE")
 		get_tree().quit(0)

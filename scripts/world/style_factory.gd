@@ -301,6 +301,7 @@ static func create_ghibli_tree(
 	var body := StaticBody3D.new()
 	body.collision_layer = 1 << 3
 	body.collision_mask = 0
+	body.set_meta("surface", "wood")
 	var col := CollisionShape3D.new()
 	var cyl := CylinderShape3D.new()
 	cyl.radius = 0.52 * s
@@ -342,15 +343,17 @@ static func create_jumpable_hedge(
 		var scl := Vector3(1.16, 0.84, 1.02) * (0.92 + float(i % 3) * 0.08)
 		add_mesh(root, leaf_mesh, hedge_mat, Vector3(lx, 0.44, 0.0), Vector3(0, float(i) * 73.0 + (22.0 if is_autumn else 0.0), 0), scl)
 
-	# JumpableHedge collider on Layer 5 (bit 4) so walking bumps it, jumping clears it!
+	# JumpableHedge collider on Layer 5 (bit 4) so walking bumps it, jumping clears it,
+	# and grounded arrows at y=0.86m catch cleanly while jump-shots fly over!
 	var body := StaticBody3D.new()
 	body.collision_layer = 1 << 4
 	body.collision_mask = 0
+	body.set_meta("surface", "foliage")
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(length + 0.2, 0.88, 1.05)
+	box.size = Vector3(length + 0.2, 0.98, 1.05)
 	col.shape = box
-	col.position.y = 0.44
+	col.position.y = 0.49
 	body.add_child(col)
 	root.add_child(body)
 
@@ -362,20 +365,23 @@ static func create_boulder(scale_mult: float, stone_mat: Material, solid: bool =
 	root.add_child(make_drop_shadow(0.85 * scale_mult, 0.72 * scale_mult))
 	var sph := SphereMesh.new()
 	sph.radius = 0.72 * scale_mult
-	sph.height = 1.15 * scale_mult
-	sph.radial_segments = 7
-	sph.rings = 4
-	add_mesh(root, sph, stone_mat, Vector3(0, 0.36 * scale_mult, 0), Vector3(8, 25, -6), Vector3(1.15, 0.78, 0.96))
+	sph.height = 1.26 * scale_mult
+	sph.radial_segments = 8
+	sph.rings = 5
+	add_mesh(root, sph, stone_mat, Vector3(0, 0.44 * scale_mult, 0), Vector3(6, 25, -4), Vector3(1.16, 1.02, 1.02))
 
 	if solid:
 		var body := StaticBody3D.new()
+		body.name = "ObstacleBody"
 		body.collision_layer = 1 << 3
 		body.collision_mask = 0
+		body.set_meta("surface", "stone")
 		var col := CollisionShape3D.new()
+		col.name = "CollisionShape3D"
 		var shape := SphereShape3D.new()
 		shape.radius = 0.68 * scale_mult
 		col.shape = shape
-		col.position.y = 0.42 * scale_mult
+		col.position.y = 0.44 * scale_mult
 		body.add_child(col)
 		root.add_child(body)
 	return root
@@ -606,12 +612,26 @@ static func create_town_house(
 	var body := StaticBody3D.new()
 	body.collision_layer = 1 << 3
 	body.collision_mask = 0
+	body.set_meta("surface", "wood")
 	var col := CollisionShape3D.new()
 	var box_sh := BoxShape3D.new()
 	box_sh.size = Vector3(width + 0.5, 4.8, depth + 0.6)
 	col.shape = box_sh
 	col.position.y = 2.4
 	body.add_child(col)
+	if variant == "smith":
+		var forge_col := CollisionShape3D.new()
+		var forge_sh := BoxShape3D.new()
+		forge_sh.size = Vector3(1.4, 1.15, 1.1)
+		forge_col.shape = forge_sh
+		forge_col.position = Vector3(-width * 0.5 - 0.85, 0.55, 0.85)
+		body.add_child(forge_col)
+		var anvil_col := CollisionShape3D.new()
+		var anvil_sh := BoxShape3D.new()
+		anvil_sh.size = Vector3(0.75, 1.05, 0.65)
+		anvil_col.shape = anvil_sh
+		anvil_col.position = Vector3(-width * 0.5 - 0.85, 0.52, 2.15)
+		body.add_child(anvil_col)
 	root.add_child(body)
 
 	return {"root": root, "window_mat": win_mat}
@@ -704,6 +724,7 @@ static func create_village_well() -> Node3D:
 	var body := StaticBody3D.new()
 	body.collision_layer = 1 << 3
 	body.collision_mask = 0
+	body.set_meta("surface", "stone")
 	var col := CollisionShape3D.new()
 	var cyl := CylinderShape3D.new(); cyl.radius = 1.15; cyl.height = 2.4
 	col.shape = cyl; col.position.y = 1.2
@@ -744,6 +765,16 @@ static func create_street_lantern() -> Dictionary:
 	light.omni_range = 10.0
 	light.position = Vector3(0, 2.45, 0.52)
 	root.add_child(light)
+
+	var body := StaticBody3D.new()
+	body.collision_layer = 1 << 3
+	body.collision_mask = 0
+	body.set_meta("surface", "stone")
+	var col := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new(); cyl.radius = 0.16; cyl.height = 2.9
+	col.shape = cyl; col.position.y = 1.45
+	body.add_child(col)
+	root.add_child(body)
 
 	return {"root": root, "light": light}
 
@@ -867,6 +898,16 @@ static func create_notice_board() -> Node3D:
 	var lan := CylinderMesh.new(); lan.top_radius = 0.11; lan.bottom_radius = 0.09; lan.height = 0.24; lan.radial_segments = 6
 	add_mesh(root, lan, l_bulb, Vector3(1.50, 2.16, 0.0), Vector3.ZERO, Vector3.ONE, false)
 
+	var body := StaticBody3D.new()
+	body.collision_layer = 1 << 3
+	body.collision_mask = 0
+	body.set_meta("surface", "wood")
+	var col := CollisionShape3D.new()
+	var bsh := BoxShape3D.new(); bsh.size = Vector3(2.45, 2.9, 0.52)
+	col.shape = bsh; col.position.y = 1.45
+	body.add_child(col)
+	root.add_child(body)
+
 	return root
 
 
@@ -886,6 +927,16 @@ static func create_signpost() -> Node3D:
 	var sign_tip := PrismMesh.new()
 	sign_tip.size = Vector3(0.34, 0.24, 0.09)
 	add_mesh(root, sign_tip, board_mat, Vector3(0.84, 1.56, -0.44), Vector3(0, 38, -90))
+
+	var body := StaticBody3D.new()
+	body.collision_layer = 1 << 3
+	body.collision_mask = 0
+	body.set_meta("surface", "wood")
+	var col := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new(); cyl.radius = 0.18; cyl.height = 2.0
+	col.shape = cyl; col.position.y = 1.0
+	body.add_child(col)
+	root.add_child(body)
 
 	return root
 

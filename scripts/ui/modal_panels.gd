@@ -19,6 +19,7 @@ var _map_canvas: Control
 
 var _player_pos: Vector3 = Vector3.ZERO
 var _enemies_ref: Array = []
+var _talent_filter: String = "all"
 
 
 func _ready() -> void:
@@ -39,7 +40,7 @@ func _ready() -> void:
 	add_child(center)
 
 	_window = PanelContainer.new()
-	_window.custom_minimum_size = Vector2(720, 480)
+	_window.custom_minimum_size = Vector2(820, 520)
 	_window.add_theme_stylebox_override("panel", UiTheme.make_box(Color(0.95, 0.91, 0.80, 0.96), Color("#7a623f"), 14, 3, 20, 16))
 	center.add_child(_window)
 
@@ -208,6 +209,26 @@ func _build_character() -> void:
 	gear_card.add_child(gv)
 	_body.add_child(gear_card)
 
+	var pass_card := _card()
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 4)
+	pv.add_child(_lbl("已激活武器与通用被动", 15, Color("#4c371d")))
+	var pass_lines: Array[String] = []
+	if GameState.has_talent("keen_edge"): pass_lines.append("• [铁剑] 锋锐连斩：攻速 +20%、暴击 +15%、命中回 3 MP")
+	if GameState.has_talent("swift_wind"): pass_lines.append("• [长弓] 疾风迅步：移速 +12%、拉弓减速惩罚减半")
+	if GameState.has_talent("lumberjack_vigor"): pass_lines.append("• [手斧] 伐木蛮力：伤害 +22%、采集效率翻倍、击杀回 6 HP")
+	if GameState.has_talent("ore_prospector"): pass_lines.append("• [矿镐] 探矿专家：伤害 +25%、普攻附带迟缓、采矿双倍产铁")
+	if GameState.has_talent("nimble_leap"): pass_lines.append("• [通用] 健步越篱：跳跃 +15%、落地回 3 MP")
+	if GameState.has_talent("treasure_sense"): pass_lines.append("• [通用] 寻宝直觉：掉落率 +20%、磁吸拾取半径 +40%")
+	if GameState.has_talent("bounty_hunter"): pass_lines.append("• [通用] 赏金猎人：委托经验与金币 +20%")
+	if pass_lines.is_empty():
+		pv.add_child(_lbl("尚未解锁被动天赋，按 N 打开天赋树分配天赋点！", 12, Color("#6b5941")))
+	else:
+		for line in pass_lines:
+			pv.add_child(_lbl(line, 12, Color("#2f5c34")))
+	pass_card.add_child(pv)
+	_body.add_child(pass_card)
+
 
 # --- M: Interactive Parchment World Map ---
 func _build_world_map() -> void:
@@ -247,36 +268,104 @@ func _build_quest_log() -> void:
 			_body.add_child(_lbl("✓ %s" % String(tpl["title"]), 13, Color("#556e4b")))
 
 
-# --- N: 3-Branch Talent Tree ---
+# --- N: 4-Weapon + Universal Talent Tree (6 Branches, 17 Talents) ---
 func _build_talent_tree() -> void:
-	_title_lbl.text = "旅人天赋树 [N]   ｜   可用天赋点：%d" % GameState.talent_points
-	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 12)
-	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title_lbl.text = "武器与旅人天赋树 [N]   ｜   可用天赋点：%d" % GameState.talent_points
 
-	var branches := [
-		["游侠 · 风矢（远程输出）", ["multishot", "swift_wind", "piercing_sun"]],
-		["守林 · 灵动（机动生存）", ["backflip_shot", "nimble_leap", "nature_heal"]],
-		["旅人 · 采集与财富", ["treasure_sense", "bounty_hunter"]]
+	# Filter Toolbar + Free Talent Reset Button
+	var toolbar := HBoxContainer.new()
+	toolbar.add_theme_constant_override("separation", 6)
+	var filters := [
+		["all", "全部"],
+		["sword", "🗡 铁剑"],
+		["bow", "🏹 长弓"],
+		["axe", "🪓 手斧"],
+		["pick", "⛏ 矿镐"],
+		["common", "🌿 通用"]
+	]
+	for fl in filters:
+		var fid: String = fl[0]
+		var btn := Button.new()
+		btn.text = String(fl[1])
+		btn.add_theme_font_size_override("font_size", 12)
+		if _talent_filter == fid:
+			btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color("#4c6e3b"), Color("#e8d376"), 6, 2, 10, 4))
+			btn.add_theme_color_override("font_color", Color("#fff9e8"))
+		else:
+			btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color("#e8dcc0"), Color("#9e865c"), 6, 1, 10, 4))
+			btn.add_theme_color_override("font_color", Color("#47331a"))
+		btn.pressed.connect(func():
+			AudioSynth.play_ui_click()
+			_talent_filter = fid
+			_rebuild()
+		)
+		toolbar.add_child(btn)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	toolbar.add_child(spacer)
+
+	var reset_btn := Button.new()
+	reset_btn.text = "↺ 重置天赋"
+	reset_btn.add_theme_font_size_override("font_size", 12)
+	reset_btn.disabled = GameState.unlocked_talents.is_empty()
+	reset_btn.pressed.connect(func():
+		AudioSynth.play_ui_click()
+		GameState.reset_talents()
+		_rebuild()
+	)
+	toolbar.add_child(reset_btn)
+	_body.add_child(toolbar)
+
+	var all_branches := [
+		["sword", "🗡 银锋铁剑 · 剑术", Color("#3b648f"), ["whirlwind_slash", "keen_edge", "sword_wave"]],
+		["bow", "🏹 风语长弓 · 风矢", Color("#46753b"), ["multishot", "swift_wind", "piercing_sun"]],
+		["axe", "🪓 林务手斧 · 狂林", Color("#8c4d2e"), ["timber_cleave", "lumberjack_vigor", "throwing_axe"]],
+		["pick", "⛏ 旅人矿镐 · 碎岩", Color("#735a30"), ["earth_shatter", "ore_prospector", "meteor_strike"]],
+		["common", "🌿 通用 · 守林灵动", Color("#3a705b"), ["backflip_shot", "nimble_leap", "nature_heal"]],
+		["common", "💰 通用 · 旅人财富", Color("#7a622e"), ["treasure_sense", "bounty_hunter"]]
 	]
 
-	for br in branches:
-		var b_panel := _card(Color(0.93, 0.88, 0.76, 0.92))
+	var shown_branches: Array = []
+	for br in all_branches:
+		if _talent_filter == "all" or String(br[0]) == _talent_filter:
+			shown_branches.append(br)
+
+	var grid := GridContainer.new()
+	grid.columns = 2 if (_talent_filter == "all" or shown_branches.size() > 1) else 1
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	for br in shown_branches:
+		var b_panel := _card(Color(0.93, 0.88, 0.76, 0.94))
 		b_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var bv := VBoxContainer.new()
-		bv.add_theme_constant_override("separation", 10)
-		bv.add_child(_lbl(String(br[0]), 14, Color("#4a3418")))
-		for tid in br[1]:
+		bv.add_theme_constant_override("separation", 6)
+		bv.add_child(_lbl(String(br[1]), 14, br[2] as Color))
+
+		var nodes_box: BoxContainer
+		if _talent_filter != "all" and shown_branches.size() == 1:
+			nodes_box = HBoxContainer.new()
+		else:
+			nodes_box = VBoxContainer.new()
+		nodes_box.add_theme_constant_override("separation", 6)
+		nodes_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+		for tid in br[3]:
 			var info: Dictionary = GameState.TALENT_DB[tid]
 			var unlocked := GameState.has_talent(tid)
 			var can_learn := GameState.can_unlock_talent(tid)
 			var node_c := _card(Color("#dff0cc") if unlocked else Color("#faf5e6"))
+			node_c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			var nv := VBoxContainer.new()
-			nv.add_theme_constant_override("separation", 4)
-			var skill_tag := " [%s技能]" % String(info["skill_key"]) if String(info["skill_key"]) != "" else " [被动]"
-			nv.add_child(_lbl("%s%s" % [String(info["name"]), skill_tag], 14, Color("#295c2d") if unlocked else Color("#3c2b18")))
-			nv.add_child(_lbl(String(info["desc"]), 12, Color("#5f4e39")))
+			nv.add_theme_constant_override("separation", 3)
+			var skill_key := String(info["skill_key"])
+			var skill_tag := " [%s技能]" % skill_key if skill_key != "" else " [被动]"
+			nv.add_child(_lbl("%s%s" % [String(info["name"]), skill_tag], 13, Color("#295c2d") if unlocked else Color("#3c2b18")))
+			nv.add_child(_lbl(String(info["desc"]), 11, Color("#5f4e39")))
 			var btn := Button.new()
+			btn.add_theme_font_size_override("font_size", 11)
 			if unlocked:
 				btn.text = "✓ 已掌握"
 				btn.disabled = true
@@ -293,11 +382,13 @@ func _build_talent_tree() -> void:
 				btn.disabled = true
 			nv.add_child(btn)
 			node_c.add_child(nv)
-			bv.add_child(node_c)
-		b_panel.add_child(bv)
-		cols.add_child(b_panel)
+			nodes_box.add_child(node_c)
 
-	_body.add_child(cols)
+		bv.add_child(nodes_box)
+		b_panel.add_child(bv)
+		grid.add_child(b_panel)
+
+	_body.add_child(grid)
 
 
 # --- Esc: Settings & Local Save/Load ---
@@ -368,10 +459,10 @@ func _build_settings() -> void:
 	hv.add_theme_constant_override("separation", 4)
 	hv.add_child(_lbl("键鼠操作指南", 15, Color("#4a3319")))
 	hv.add_child(_lbl("• WASD：360° 自由移动（独立于瞄准，可边退边射风筝怪物）｜ Shift：短距冲刺", 13))
-	hv.add_child(_lbl("• 鼠标左键：普通射击 / 近战挥砍与采集 ｜ 鼠标右键：蓄力风箭 / 与城镇 NPC 和设施交互", 13))
-	hv.add_child(_lbl("• Space：抛物线跳跃，可直接跨过篱笆野蜂林地的黄绿花篱", 13))
-	hv.add_child(_lbl("• 1~4：切换铁剑 / 风语长弓 / 伐木斧 / 矿镐 ｜ Q / E / G / R：天赋技能 ｜ F：红药水", 13))
-	hv.add_child(_lbl("• I 背包 ｜ C 角色 ｜ M 大地图 ｜ L 委托 ｜ N 天赋树 ｜ Esc 设置与存档", 13))
+	hv.add_child(_lbl("• 鼠标左键：普通射击 / 近战挥砍与采集（箭矢会被树干、岩石、花篱与房屋阻挡并插在表面）", 13))
+	hv.add_child(_lbl("• 鼠标右键：蓄力风箭 / 与城镇 NPC 和设施交互 ｜ Space：抛物线跳跃（跳射可越过低矮花篱）", 13))
+	hv.add_child(_lbl("• 1~4：切换铁剑 / 风语长弓 / 伐木斧 / 矿镐 ｜ Q / R：随武器切换专属天赋技能 ｜ E / G：通用技能", 13))
+	hv.add_child(_lbl("• I 背包 ｜ C 角色 ｜ M 大地图 ｜ L 委托 ｜ N 武器天赋树（支持免费重置）｜ F 红药 ｜ Esc 设置", 13))
 	help_card.add_child(hv)
 	_body.add_child(help_card)
 

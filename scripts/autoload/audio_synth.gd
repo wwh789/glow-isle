@@ -117,6 +117,24 @@ func play_ui_click() -> void:
 	play_sfx("ui_click", 0.04, -5.0)
 
 
+func play_arrow_thud(surface: String) -> void:
+	match surface:
+		"wood":
+			play_sfx("thud_wood", 0.10, -1.0)
+		"foliage":
+			play_sfx("thud_foliage", 0.12, -2.0)
+		_:
+			play_sfx("thud_stone", 0.09, -2.0)
+
+
+func play_earth_slam() -> void:
+	play_sfx("earth_slam", 0.06, 1.0)
+
+
+func play_whirlwind() -> void:
+	play_sfx("whirlwind", 0.07, 0.0)
+
+
 func _make_wav(samples: PackedFloat32Array, loop: bool = false) -> AudioStreamWAV:
 	var pcm := PackedByteArray()
 	pcm.resize(samples.size() * 2)
@@ -168,6 +186,12 @@ func _build_sfx_bank() -> void:
 	_sfx_cache["heal"] = _gen_notes([659.25, 880.0, 1046.5], 0.11, 0.24)
 	# 15. UI click
 	_sfx_cache["ui_click"] = _gen_sweep(0.04, 720.0, 520.0, 0.18, 0.0)
+	# 16. Surface-matched arrow impact SFX & weapon skill SFX
+	_sfx_cache["thud_wood"] = _gen_sweep(0.08, 320.0, 110.0, 0.34, 0.25)
+	_sfx_cache["thud_stone"] = _gen_sweep(0.09, 1480.0, 620.0, 0.28, 0.35)
+	_sfx_cache["thud_foliage"] = _gen_noise_burst(0.08, 0.28, 0.72)
+	_sfx_cache["earth_slam"] = _gen_sweep(0.26, 220.0, 48.0, 0.42, 0.32)
+	_sfx_cache["whirlwind"] = _gen_sweep(0.24, 520.0, 920.0, 0.34, 0.30)
 
 
 func _gen_noise_burst(dur: float, amp: float, smooth: float) -> AudioStreamWAV:
