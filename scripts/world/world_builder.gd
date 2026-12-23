@@ -1,0 +1,776 @@
+class_name WorldBuilder
+extends Node3D
+
+## Builds the seamless 120m x 120m Ghibli open meadow, 18,000+ GPU MultiMesh wind-blown grass tufts,
+## canopy-fading trees, jumpable flower hedges, gatherable nodes, Elvia Town hub, and day/night cycle.
+
+const TERRAIN_SHADER := preload("res://shaders/terrain_meadow.gdshader")
+const GRASS_SHADER := preload("res://shaders/wind_grass.gdshader")
+
+var splat_texture: ImageTexture
+var terrain_mat: ShaderMaterial
+var grass_mat: ShaderMaterial
+var canopy_materials: Array[ShaderMaterial] = []
+
+var sun_light: DirectionalLight3D
+var world_env: WorldEnvironment
+var env_res: Environment
+var sky_mat: ProceduralSkyMaterial
+
+var town_window_mats: Array[StandardMaterial3D] = []
+var town_lantern_lights: Array[OmniLight3D] = []
+var campfire_flame: MeshInstance3D
+var campfire_light: OmniLight3D
+var fireflies: GPUParticles3D
+var sun_motes: GPUParticles3D
+
+var interactables: Array[Dictionary] = []
+var gather_nodes: Array[Dictionary] = []
+var town_npcs: Array[Node3D] = []
+
+var _elapsed: float = 0.0
+
+
+func build_world() -> void:
+	splat_texture = WorldMath.generate_splat_texture(256)
+	_setup_atmosphere()
+	_build_terrain_mesh()
+	_build_wind_grass_sea()
+	_build_world_boundaries()
+	_populate_meadow_and_woodland()
+	_populate_bee_glade_hedges()
+	_build_elvia_town()
+	_build_ambient_particles()
+	update_day_night(GameState.time_hours)
+
+
+func update_world(delta: float, player_pos: Vector3, camera_pos: Vector3) -> void:
+	_elapsed += delta
+	if grass_mat != null:
+		grass_mat.set_shader_parameter("player_pos", player_pos)
+	for cm in canopy_materials:
+		cm.set_shader_parameter("player_pos", player_pos)
+		cm.set_shader_parameter("camera_pos", camera_pos)
+
+	# Flicker town campfire smoothly
+	if campfire_flame != null:
+		var pulse := 1.0 + sin(_elapsed * 11.0) * 0.1 + cos(_elapsed * 17.0) * 0.06
+		campfire_flame.scale = Vector3(1.0, pulse, 1.0)
+		campfire_flame.rotation.y += delta * 1.4
+	if campfire_light != null:
+		campfire_light.light_energy = 1.45 + sin(_elapsed * 9.5) * 0.22
+
+	# Gentle idle breathing on town NPCs
+	for i in town_npcs.size():
+		var npc := town_npcs[i]
+		npc.scale.y = 1.0 + sin(_elapsed * 2.5 + float(i) * 1.7) * 0.02
+
+	# Respawn depleted gather nodes after 25s
+	for g in gather_nodes:
+		if not bool(g["alive"]):
+			g["respawn"] = float(g["respawn"]) - delta
+			if float(g["respawn"]) <= 0.0:
+				g["alive"] = true
+				g["hp"] = int(g["max_hp"])
+				(g["node"] as Node3D).visible = true
+
+	update_day_night(GameState.time_hours)
+
+
+func update_day_night(hours: float) -> void:
+	if sun_light == null or env_res == null or sky_mat == null:
+		return
+
+	# Keyframe blending across dawn(6), sunny afternoon(14..16), dusk(18.5), tranquil night(22..4)
+	var night_factor := 0.0
+	var dusk_factor := 0.0
+	if hours >= 17.0 and hours < 20.0:
+		dusk_factor = sin(((hours - 17.0) / 3.0) * PI)
+		night_factor = smoothstep(18.2, 20.0, hours)
+	elif hours >= 20.0 or hours < 5.0:
+		night_factor = 1.0
+	elif hours >= 5.0 and hours < 7.5:
+		dusk_factor = sin(((hours - 5.0) / 2.5) * PI) * 0.75
+		night_factor = 1.0 - smoothstep(5.0, 6.8, hours)
+
+	var sun_col := Color("#fff2d6").lerp(Color("#ff9b59"), dusk_factor).lerp(Color("#7fa2e0"), night_factor)
+	var sun_energy := lerpf(0.76, 0.28, night_factor)
+	sun_light.light_color = sun_col
+	sun_light.light_energy = sun_energy
+
+	# Warm top-left to bottom-right shadow angle matching GDD
+	var pitch := lerpf(-48.0, -32.0, dusk_factor)
+	sun_light.rotation_degrees = Vector3(pitch, -38.0 + (hours - 15.5) * 4.0, 0.0)
+
+	var sky_top := Color("#5aaee0").lerp(Color("#d97859"), dusk_factor).lerp(Color("#15203b"), night_factor)
+	var sky_hor := Color("#c9ebef").lerp(Color("#f7b874"), dusk_factor).lerp(Color("#253759"), night_factor)
+	sky_mat.sky_top_color = sky_top
+	sky_mat.sky_horizon_color = sky_hor
+	sky_mat.ground_horizon_color = sky_hor.darkened(0.25)
+
+	env_res.ambient_light_color = Color("#8cb898").lerp(Color("#c98862"), dusk_factor).lerp(Color("#2f4670"), night_factor)
+	env_res.ambient_light_energy = lerpf(0.18, 0.16, night_factor)
+	env_res.ambient_light_sky_contribution = 0.0
+	env_res.fog_light_color = sky_hor
+	env_res.fog_density = lerpf(0.0014, 0.0038, night_factor)
+
+	if terrain_mat != null:
+		terrain_mat.set_shader_parameter("cloud_strength", lerpf(0.46, 0.08, night_factor))
+	if grass_mat != null:
+		grass_mat.set_shader_parameter("cloud_strength", lerpf(0.46, 0.08, night_factor))
+
+	for wm in town_window_mats:
+		wm.emission_energy_multiplier = 0.25 + (dusk_factor * 0.75 + night_factor * 1.6)
+	for ll in town_lantern_lights:
+		ll.light_energy = 0.10 + (dusk_factor * 0.65 + night_factor * 1.45)
+	if fireflies != null:
+		fireflies.emitting = night_factor > 0.25 or dusk_factor > 0.35
+
+
+func get_nearest_interactable(pos: Vector3, max_dist: float = 3.6) -> Dictionary:
+	var best: Dictionary = {}
+	var best_d := max_dist
+	for entry in interactables:
+		var ep: Vector3 = entry["pos"]
+		var d := Vector2(ep.x - pos.x, ep.z - pos.z).length()
+		if d < best_d:
+			best_d = d
+			best = entry
+	return best
+
+
+func hit_gather_node(pos: Vector3, radius: float, tool_slot: int) -> Dictionary:
+	for g in gather_nodes:
+		if not bool(g["alive"]):
+			continue
+		var gp: Vector3 = g["pos"]
+		if Vector2(gp.x - pos.x, gp.z - pos.z).length() <= radius:
+			var preferred := int(g["preferred_slot"])
+			var dmg := 2 if tool_slot == preferred else 1
+			g["hp"] = int(g["hp"]) - dmg
+			var n: Node3D = g["node"]
+			var tw := create_tween()
+			tw.tween_property(n, "scale", Vector3(1.14, 0.88, 1.14), 0.06)
+			tw.tween_property(n, "scale", Vector3.ONE, 0.1)
+			if int(g["hp"]) <= 0:
+				g["alive"] = false
+				g["respawn"] = 28.0
+				n.visible = false
+				return {"hit": true, "destroyed": true, "item": String(g["item"]), "pos": gp}
+			return {"hit": true, "destroyed": false, "item": String(g["item"]), "pos": gp}
+	return {"hit": false}
+
+
+func _setup_atmosphere() -> void:
+	sun_light = DirectionalLight3D.new()
+	sun_light.name = "SunLight"
+	sun_light.shadow_enabled = true
+	sun_light.shadow_bias = 0.03
+	sun_light.shadow_normal_bias = 1.2
+	sun_light.directional_shadow_max_distance = 95.0
+	sun_light.directional_shadow_blend_splits = true
+	add_child(sun_light)
+
+	world_env = WorldEnvironment.new()
+	env_res = Environment.new()
+	var sky := Sky.new()
+	sky_mat = ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color("#5aaee0")
+	sky_mat.sky_horizon_color = Color("#c9ebef")
+	sky_mat.ground_bottom_color = Color("#4b7250")
+	sky_mat.ground_horizon_color = Color("#8fb872")
+	sky.sky_material = sky_mat
+	env_res.background_mode = Environment.BG_SKY
+	env_res.sky = sky
+	env_res.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env_res.ambient_light_color = Color("#8cb898")
+	env_res.ambient_light_energy = 0.18
+	env_res.ambient_light_sky_contribution = 0.0
+	env_res.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	env_res.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env_res.tonemap_exposure = 0.92
+	env_res.fog_enabled = true
+	env_res.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+	env_res.fog_density = 0.0014
+	env_res.fog_light_color = Color("#cdeae4")
+	world_env.environment = env_res
+	add_child(world_env)
+
+
+func _build_terrain_mesh() -> void:
+	var res := 100
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var step := WorldMath.WORLD_SIZE / float(res)
+	var verts: Array[Vector3] = []
+	var norms: Array[Vector3] = []
+	var uvs: Array[Vector2] = []
+	verts.resize((res + 1) * (res + 1))
+	norms.resize((res + 1) * (res + 1))
+	uvs.resize((res + 1) * (res + 1))
+
+	for iz in range(res + 1):
+		var wz := -WorldMath.HALF_SIZE + float(iz) * step
+		for ix in range(res + 1):
+			var wx := -WorldMath.HALF_SIZE + float(ix) * step
+			var idx := iz * (res + 1) + ix
+			verts[idx] = Vector3(wx, WorldMath.get_height(wx, wz), wz)
+			norms[idx] = WorldMath.get_normal(wx, wz)
+			uvs[idx] = Vector2(float(ix) / float(res), float(iz) / float(res))
+
+	for iz in res:
+		for ix in res:
+			var i00 := iz * (res + 1) + ix
+			var i10 := i00 + 1
+			var i01 := i00 + (res + 1)
+			var i11 := i01 + 1
+
+			st.set_normal(norms[i00])
+			st.set_uv(uvs[i00])
+			st.add_vertex(verts[i00])
+			st.set_normal(norms[i10])
+			st.set_uv(uvs[i10])
+			st.add_vertex(verts[i10])
+			st.set_normal(norms[i11])
+			st.set_uv(uvs[i11])
+			st.add_vertex(verts[i11])
+
+			st.set_normal(norms[i00])
+			st.set_uv(uvs[i00])
+			st.add_vertex(verts[i00])
+			st.set_normal(norms[i11])
+			st.set_uv(uvs[i11])
+			st.add_vertex(verts[i11])
+			st.set_normal(norms[i01])
+			st.set_uv(uvs[i01])
+			st.add_vertex(verts[i01])
+
+	var mesh := st.commit()
+	terrain_mat = ShaderMaterial.new()
+	terrain_mat.shader = TERRAIN_SHADER
+	terrain_mat.set_shader_parameter("splat_map", splat_texture)
+	terrain_mat.set_shader_parameter("world_size", WorldMath.WORLD_SIZE)
+
+	var terrain_inst := MeshInstance3D.new()
+	terrain_inst.name = "MeadowTerrain"
+	terrain_inst.mesh = mesh
+	terrain_inst.material_override = terrain_mat
+	terrain_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(terrain_inst)
+
+	# Exact trimesh collision on Layer 1 (Terrain) for raycast aiming & grounded motion
+	var body := StaticBody3D.new()
+	body.name = "TerrainCollider"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var col := CollisionShape3D.new()
+	col.shape = mesh.create_trimesh_shape()
+	body.add_child(col)
+	add_child(body)
+
+
+func _make_grass_tuft_mesh() -> ArrayMesh:
+	# Lush 4-blade fanned grass cluster with UV.y = 0 at base, 1 at pointed tip
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var specs := [
+		[0.0, 0.0, 0.0, 0.60],
+		[48.0, 0.11, 0.07, 0.52],
+		[96.0, -0.09, 0.1, 0.56],
+		[144.0, -0.08, -0.09, 0.48]
+	]
+	for sp in specs:
+		var rad := deg_to_rad(float(sp[0]))
+		var dir := Vector3(cos(rad), 0.0, sin(rad))
+		var base_off := Vector3(float(sp[1]), 0.0, float(sp[2]))
+		var h_tip := float(sp[3])
+		var h_mid := h_tip * 0.48
+		var w_base := 0.16
+		var w_mid := 0.10
+		var lean := Vector3(-dir.z, 0.0, dir.x) * 0.09
+
+		var bl := base_off - dir * w_base
+		var br := base_off + dir * w_base
+		var ml := base_off - dir * w_mid + Vector3(0, h_mid, 0) + lean * 0.45
+		var mr := base_off + dir * w_mid + Vector3(0, h_mid, 0) + lean * 0.45
+		var tip := base_off + Vector3(0, h_tip, 0) + lean
+
+		st.set_uv(Vector2(0, 0)); st.add_vertex(bl)
+		st.set_uv(Vector2(1, 0)); st.add_vertex(br)
+		st.set_uv(Vector2(1, 0.5)); st.add_vertex(mr)
+
+		st.set_uv(Vector2(0, 0)); st.add_vertex(bl)
+		st.set_uv(Vector2(1, 0.5)); st.add_vertex(mr)
+		st.set_uv(Vector2(0, 0.5)); st.add_vertex(ml)
+
+		st.set_uv(Vector2(0, 0.5)); st.add_vertex(ml)
+		st.set_uv(Vector2(1, 0.5)); st.add_vertex(mr)
+		st.set_uv(Vector2(0.5, 1.0)); st.add_vertex(tip)
+
+	st.generate_normals()
+	return st.commit()
+
+
+func _build_wind_grass_sea() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261223
+
+	var transforms: Array[Transform3D] = []
+	var colors: Array[Color] = []
+
+	# Dense sweeping Ghibli grass sea across all meadows & clearings (~24,000 tufts)
+	for _i in 32000:
+		var x := rng.randf_range(-55.0, 55.0)
+		var z := rng.randf_range(-55.0, 55.0)
+		if WorldMath.get_road_factor(x, z) > 0.22:
+			continue
+		if WorldMath.get_plaza_factor(x, z) > 0.12:
+			continue
+		if Vector2(x, z).distance_to(WorldMath.TOWN_CENTER) < 14.5:
+			continue
+
+		var y := WorldMath.get_height(x, z) - 0.04
+		var yaw := rng.randf_range(0.0, TAU)
+		var scl := rng.randf_range(0.85, 1.45)
+		var basis := Basis(Vector3.UP, yaw).scaled(Vector3(scl, scl * rng.randf_range(0.84, 1.28), scl))
+		transforms.append(Transform3D(basis, Vector3(x, y, z)))
+
+		var warm := rng.randf_range(0.0, 1.0)
+		var c := Color(0.86 + warm * 0.20, 0.90 + warm * 0.14, 0.72 + (1.0 - warm) * 0.18)
+		colors.append(c)
+
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = _make_grass_tuft_mesh()
+	mm.instance_count = transforms.size()
+	for i in transforms.size():
+		mm.set_instance_transform(i, transforms[i])
+		mm.set_instance_color(i, colors[i])
+
+	grass_mat = ShaderMaterial.new()
+	grass_mat.shader = GRASS_SHADER
+
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "WindGrassSea"
+	mmi.multimesh = mm
+	mmi.material_override = grass_mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+
+	# Delicate sunlit meadow wildflowers (white daisies, buttercups, pale lavender)
+	var fl_xforms: Array[Transform3D] = []
+	var fl_cols: Array[Color] = []
+	var palette := [Color("#fff9dc"), Color("#ffe46b"), Color("#ffd0df"), Color("#d6f3ff")]
+	for _j in 750:
+		var fx := rng.randf_range(-50.0, 50.0)
+		var fz := rng.randf_range(-50.0, 50.0)
+		if WorldMath.get_road_factor(fx, fz) > 0.2 or Vector2(fx, fz).distance_to(WorldMath.TOWN_CENTER) < 15.0:
+			continue
+		var fy := WorldMath.get_height(fx, fz) + 0.26
+		var s := rng.randf_range(0.08, 0.15)
+		fl_xforms.append(Transform3D(Basis().scaled(Vector3(s, s * 0.65, s)), Vector3(fx, fy, fz)))
+		fl_cols.append(palette[rng.randi() % palette.size()])
+
+	var fl_mm := MultiMesh.new()
+	fl_mm.transform_format = MultiMesh.TRANSFORM_3D
+	fl_mm.use_colors = true
+	var fl_mesh := SphereMesh.new()
+	fl_mesh.radius = 1.0; fl_mesh.height = 1.4; fl_mesh.radial_segments = 5; fl_mesh.rings = 3
+	fl_mm.mesh = fl_mesh
+	fl_mm.instance_count = fl_xforms.size()
+	for k in fl_xforms.size():
+		fl_mm.set_instance_transform(k, fl_xforms[k])
+		fl_mm.set_instance_color(k, fl_cols[k])
+	var fl_mmi := MultiMeshInstance3D.new()
+	fl_mmi.name = "MeadowWildflowers"
+	fl_mmi.multimesh = fl_mm
+	var fl_mat := StandardMaterial3D.new()
+	fl_mat.vertex_color_use_as_albedo = true
+	fl_mat.roughness = 0.9
+	fl_mmi.material_override = fl_mat
+	fl_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(fl_mmi)
+
+
+func _build_world_boundaries() -> void:
+	# Invisible soft boundary walls along outer rim (+/- 56m) framed with lush perimeter trees
+	var bound := StaticBody3D.new()
+	bound.name = "WorldBoundary"
+	bound.collision_layer = 1 << 3
+	bound.collision_mask = 0
+	var sides := [
+		[Vector3(0, 4, -56), Vector3(114, 10, 2)],
+		[Vector3(0, 4, 56), Vector3(114, 10, 2)],
+		[Vector3(-56, 4, 0), Vector3(2, 10, 114)],
+		[Vector3(56, 4, 0), Vector3(2, 10, 114)]
+	]
+	for s in sides:
+		var c := CollisionShape3D.new()
+		var b := BoxShape3D.new()
+		b.size = s[1] as Vector3
+		c.shape = b
+		c.position = s[0] as Vector3
+		bound.add_child(c)
+	add_child(bound)
+
+
+func _populate_meadow_and_woodland() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+
+	var green_canopy := StyleFactory.make_foliage_mat(
+		Color("#c5d669"),
+		Color("#64a34d"),
+		Color("#385c45"),
+		true
+	)
+	var deep_canopy := StyleFactory.make_foliage_mat(
+		Color("#a9c45a"),
+		Color("#4b8045"),
+		Color("#2e4d3a"),
+		true
+	)
+	var autumn_canopy := StyleFactory.make_foliage_mat(
+		Color("#f0b854"),
+		Color("#d67b3c"),
+		Color("#7d4029"),
+		true
+	)
+	canopy_materials.append_array([green_canopy, deep_canopy, autumn_canopy])
+
+	var trunk_mat := StyleFactory.make_cel_mat(Color("#7a5539"), 0.14)
+	var stone_mat := StyleFactory.make_cel_mat(Color("#7e8885"), 0.14)
+
+	# 1. Iconic Road Signpost near starting meadow pointing NE to Elvia Town
+	var sign_pos := Vector3(5.2, WorldMath.get_height(5.2, 7.6), 7.6)
+	var signpost := StyleFactory.create_signpost()
+	signpost.position = sign_pos
+	add_child(signpost)
+	interactables.append({
+		"id": "signpost",
+		"kind": "sign",
+		"name": "路标牌",
+		"prompt": "查看路标",
+		"pos": sign_pos
+	})
+
+	# 2. Sunny Meadow Framing Trees (keep center sightline wide & sunny!)
+	var meadow_trees := [
+		Vector2(-10.5, 22.0), Vector2(10.5, 20.5), Vector2(-12.5, 8.5),
+		Vector2(13.0, -14.0), Vector2(-4.5, -10.5), Vector2(20.0, -2.5),
+		Vector2(-24.0, 32.0), Vector2(-6.0, 34.0), Vector2(12.0, 38.0)
+	]
+	for tp in meadow_trees:
+		var tree := StyleFactory.create_ghibli_tree(green_canopy, trunk_mat, rng.randf_range(0.95, 1.22), rng)
+		tree.position = Vector3(tp.x, WorldMath.get_height(tp.x, tp.y), tp.y)
+		add_child(tree)
+
+	# 3. Shady Emerald Woodland Grove (West / North-West zone)
+	for _i in 30:
+		var wx := rng.randf_range(-49.0, -13.0)
+		var wz := rng.randf_range(-46.0, 14.0)
+		if WorldMath.get_road_factor(wx, wz) > 0.25:
+			continue
+		var mat := autumn_canopy if rng.randf() < 0.16 else (deep_canopy if rng.randf() < 0.6 else green_canopy)
+		var tree := StyleFactory.create_ghibli_tree(mat, trunk_mat, rng.randf_range(1.0, 1.4), rng)
+		tree.position = Vector3(wx, WorldMath.get_height(wx, wz), wz)
+		add_child(tree)
+
+	# 4. Outer Scenic Rim Trees around North/South/East borders
+	for _i in 26:
+		var ang := rng.randf_range(0.0, TAU)
+		var rad := rng.randf_range(47.0, 53.5)
+		var wx := cos(ang) * rad
+		var wz := sin(ang) * rad
+		if WorldMath.get_road_factor(wx, wz) > 0.25:
+			continue
+		if Vector2(wx, wz).distance_to(WorldMath.TOWN_CENTER) < 17.0:
+			continue
+		var mat := autumn_canopy if rng.randf() < 0.2 else green_canopy
+		var tree := StyleFactory.create_ghibli_tree(mat, trunk_mat, rng.randf_range(1.05, 1.45), rng)
+		tree.position = Vector3(wx, WorldMath.get_height(wx, wz), wz)
+		add_child(tree)
+
+	# 5. Smooth roadside & meadow boulders
+	var boulder_spots := [
+		Vector2(-7.5, 16.5), Vector2(9.2, 8.2), Vector2(18.5, -13.0),
+		Vector2(-18.0, 21.0), Vector2(2.5, 25.0), Vector2(-11.0, -2.0),
+		Vector2(24.0, 5.0), Vector2(36.0, 12.0), Vector2(-34.0, 8.0)
+	]
+	for bp in boulder_spots:
+		var b := StyleFactory.create_boulder(rng.randf_range(0.8, 1.25), stone_mat, true)
+		b.position = Vector3(bp.x, WorldMath.get_height(bp.x, bp.y), bp.y)
+		add_child(b)
+
+	# 6. Gatherable Berry Bushes, Fallen Branches, and Iron Ore Rocks (for 3: Axe / 4: Pickaxe)
+	var berry_mat := StyleFactory.make_foliage_mat(Color("#a8d158"), Color("#568f46"), Color("#365938"), false)
+	var fruit_mat := StyleFactory.make_cel_mat(Color("#ea3f55"), 0.3)
+	var ore_mat := StyleFactory.make_cel_mat(Color("#707a8a"), 0.22)
+
+	var berry_spots := [Vector2(-15.5, 7.5), Vector2(-21.0, -4.5), Vector2(-26.5, -18.0), Vector2(-13.5, -14.0), Vector2(9.5, -2.5)]
+	for bp in berry_spots:
+		var bush := Node3D.new()
+		bush.position = Vector3(bp.x, WorldMath.get_height(bp.x, bp.y), bp.y)
+		bush.add_child(StyleFactory.make_drop_shadow(0.75, 0.65))
+		var sph := SphereMesh.new()
+		sph.radius = 0.62
+		sph.height = 0.96
+		sph.radial_segments = 8
+		sph.rings = 4
+		StyleFactory.add_mesh(bush, sph, berry_mat, Vector3(0, 0.42, 0))
+		for k in 5:
+			var fa := float(k) * TAU / 5.0
+			var dot := SphereMesh.new()
+			dot.radius = 0.09
+			dot.height = 0.16
+			StyleFactory.add_mesh(bush, dot, fruit_mat, Vector3(cos(fa) * 0.45, 0.56 + (k % 2) * 0.12, sin(fa) * 0.45), Vector3.ZERO, Vector3.ONE, false)
+		add_child(bush)
+		gather_nodes.append({
+			"node": bush, "pos": bush.position, "item": "berry", "preferred_slot": 3,
+			"hp": 2, "max_hp": 2, "alive": true, "respawn": 0.0
+		})
+
+	var branch_spots := [Vector2(-19.5, 2.0), Vector2(-28.0, -10.0), Vector2(-16.0, -24.0)]
+	for bp in branch_spots:
+		var pile := Node3D.new()
+		pile.position = Vector3(bp.x, WorldMath.get_height(bp.x, bp.y), bp.y)
+		pile.add_child(StyleFactory.make_drop_shadow(0.65, 0.5))
+		var log_m := CylinderMesh.new()
+		log_m.top_radius = 0.11; log_m.bottom_radius = 0.13; log_m.height = 1.25; log_m.radial_segments = 6
+		StyleFactory.add_mesh(pile, log_m, trunk_mat, Vector3(0, 0.15, 0), Vector3(0, 18, 86))
+		StyleFactory.add_mesh(pile, log_m, trunk_mat, Vector3(0.1, 0.24, 0.1), Vector3(0, 74, 82))
+		add_child(pile)
+		gather_nodes.append({
+			"node": pile, "pos": pile.position, "item": "wood_branch", "preferred_slot": 3,
+			"hp": 2, "max_hp": 2, "alive": true, "respawn": 0.0
+		})
+
+	var ore_spots := [Vector2(14.0, 2.5), Vector2(-13.0, 19.0), Vector2(34.0, 4.0), Vector2(-22.0, -25.0)]
+	for op in ore_spots:
+		var rock := StyleFactory.create_boulder(0.85, ore_mat, false)
+		rock.position = Vector3(op.x, WorldMath.get_height(op.x, op.y), op.y)
+		var glint_mat := StyleFactory.make_cel_mat(Color("#b9d1eb"), 0.45, 0.3)
+		var shard := BoxMesh.new()
+		shard.size = Vector3(0.24, 0.3, 0.22)
+		StyleFactory.add_mesh(rock, shard, glint_mat, Vector3(0.22, 0.52, 0.18), Vector3(15, 25, -20))
+		add_child(rock)
+		gather_nodes.append({
+			"node": rock, "pos": rock.position, "item": "ore_chunk", "preferred_slot": 4,
+			"hp": 3, "max_hp": 3, "alive": true, "respawn": 0.0
+		})
+
+
+func _populate_bee_glade_hedges() -> void:
+	# Signature GDD Bee Glade: rows of bright lemon-yellow/emerald jumpable flower hedges
+	# + warm autumn-orange landmark bushes!
+	var hedge_mat := StyleFactory.make_foliage_mat(
+		Color("#dce370"),
+		Color("#83b555"),
+		Color("#59804a"),
+		false
+	)
+	var autumn_hedge_mat := StyleFactory.make_foliage_mat(
+		Color("#f5b856"),
+		Color("#d67c3c"),
+		Color("#7d4029"),
+		false
+	)
+	canopy_materials.append_array([hedge_mat, autumn_hedge_mat])
+
+	# Rectangular-organic glade enclosures with gaps & jumpable walls around BEE_GLADE_CENTER (26, 22)
+	var hedge_specs := [
+		# Front hedge line along meadow edge (player can leap straight over!)
+		[Vector2(16.0, 11.5), 7.0, 0.0, false],
+		[Vector2(27.0, 11.5), 7.5, 0.0, false],
+		[Vector2(37.0, 14.5), 6.0, 28.0, true],
+		# West flank hedge
+		[Vector2(12.5, 21.0), 8.0, 90.0, false],
+		[Vector2(15.5, 31.5), 7.5, 22.0, true],
+		# Inner dividing hedge for fun jump-kiting tactics!
+		[Vector2(24.5, 21.0), 5.8, -12.0, false],
+		# South & East glade rim
+		[Vector2(26.5, 35.0), 9.0, 0.0, false],
+		[Vector2(39.0, 25.5), 9.0, 88.0, false],
+		# Starter meadow single practice hedge so player can try jumping over a hedge within 10s!
+		[Vector2(5.0, 16.5), 4.6, -15.0, false]
+	]
+
+	for h in hedge_specs:
+		var pos2: Vector2 = h[0]
+		var length: float = h[1]
+		var rot_y: float = h[2]
+		var is_aut: bool = h[3]
+		var hedge := StyleFactory.create_jumpable_hedge(length, autumn_hedge_mat if is_aut else hedge_mat, is_aut)
+		hedge.position = Vector3(pos2.x, WorldMath.get_height(pos2.x, pos2.y), pos2.y)
+		hedge.rotation_degrees.y = rot_y
+		add_child(hedge)
+
+
+func _build_elvia_town() -> void:
+	var tc := WorldMath.TOWN_CENTER
+	var town_y := WorldMath.get_height(tc.x, tc.y)
+
+	# 4 Cozy Ghibli Half-Timbered Cottages framing the cobblestone town square
+	var houses := [
+		[tc + Vector2(-9.2, -7.8), Color("#c96248"), 5.6, 4.4, 2.9, 24.0],  # Town Hall / Mayor
+		[tc + Vector2(8.8, -7.6), Color("#5881a8"), 5.8, 4.6, 3.0, -24.0],  # Blacksmith & General Shop
+		[tc + Vector2(10.5, 4.2), Color("#6d9658"), 5.2, 4.2, 2.8, -68.0],  # Cozy Inn
+		[tc + Vector2(-10.8, 3.2), Color("#cf8a44"), 4.8, 4.0, 2.7, 72.0]   # Baker/Miller Cottage
+	]
+	for hs in houses:
+		var p2: Vector2 = hs[0]
+		var built := StyleFactory.create_town_house(hs[1] as Color, float(hs[2]), float(hs[3]), float(hs[4]))
+		var hnode: Node3D = built["root"]
+		hnode.position = Vector3(p2.x, WorldMath.get_height(p2.x, p2.y), p2.y)
+		hnode.rotation_degrees.y = float(hs[5])
+		add_child(hnode)
+		town_window_mats.append(built["window_mat"] as StandardMaterial3D)
+
+	# Commission Notice Board right on the north side of the plaza
+	var nb_pos := Vector3(tc.x - 0.8, town_y, tc.y - 6.8)
+	var nb := StyleFactory.create_notice_board()
+	nb.position = nb_pos
+	add_child(nb)
+	interactables.append({
+		"id": "notice_board",
+		"kind": "board",
+		"name": "城镇委托公告板",
+		"prompt": "查看/交付委托",
+		"pos": nb_pos
+	})
+
+	# Warm Campfire in plaza center-east (Rest until next morning 07:00 + full heal)
+	var cf_pos := Vector3(tc.x + 2.8, town_y, tc.y + 1.4)
+	var cf := StyleFactory.create_campfire()
+	var cf_root: Node3D = cf["root"]
+	cf_root.position = cf_pos
+	add_child(cf_root)
+	campfire_flame = cf["flame"] as MeshInstance3D
+	campfire_light = cf["light"] as OmniLight3D
+	interactables.append({
+		"id": "campfire",
+		"kind": "campfire",
+		"name": "小镇篝火",
+		"prompt": "休整过夜（回满状态）",
+		"pos": cf_pos
+	})
+
+	# 3 Interactive 3D Cartoon NPCs
+	var npc_specs := [
+		["npc_mayor", "mayor", "镇长 艾琳", "交谈", tc + Vector2(-5.4, -4.0), Color("#4c8273"), Color("#6e442b"), Color("#e8c474"), 35.0],
+		["npc_smith", "shop", "铁匠巴顿 & 杂货铺", "交易 / 强化武器", tc + Vector2(5.2, -3.8), Color("#8c523a"), Color("#453b36"), Color("#5c6370"), -38.0],
+		["npc_inn", "inn", "旅馆老板 米拉", "打听消息 / 补给", tc + Vector2(6.4, 3.2), Color("#c26478"), Color("#8f5332"), Color("#f2dfb8"), -75.0]
+	]
+	for ns in npc_specs:
+		var p2: Vector2 = ns[4]
+		var npc_pos := Vector3(p2.x, WorldMath.get_height(p2.x, p2.y), p2.y)
+		var npc_mesh := StyleFactory.create_npc_mesh(ns[5] as Color, ns[6] as Color, ns[7] as Color)
+		npc_mesh.position = npc_pos
+		npc_mesh.rotation_degrees.y = float(ns[8])
+		add_child(npc_mesh)
+		town_npcs.append(npc_mesh)
+		interactables.append({
+			"id": String(ns[0]),
+			"kind": String(ns[1]),
+			"name": String(ns[2]),
+			"prompt": String(ns[3]),
+			"pos": npc_pos
+		})
+
+	# Warm street lanterns flanking plaza entrance
+	var lantern_pts := [tc + Vector2(-5.8, 5.2), tc + Vector2(3.8, -6.5), tc + Vector2(-7.8, -1.5)]
+	var post_mat := StyleFactory.make_cel_mat(Color("#5e422b"), 0.12)
+	var bulb_mat := StandardMaterial3D.new()
+	bulb_mat.albedo_color = Color("#fff0b5")
+	bulb_mat.emission_enabled = true
+	bulb_mat.emission = Color("#ffb84d")
+	bulb_mat.emission_energy_multiplier = 1.6
+	for lp in lantern_pts:
+		var lnode := Node3D.new()
+		lnode.position = Vector3(lp.x, WorldMath.get_height(lp.x, lp.y), lp.y)
+		var post := CylinderMesh.new()
+		post.top_radius = 0.08; post.bottom_radius = 0.11; post.height = 2.6; post.radial_segments = 6
+		StyleFactory.add_mesh(lnode, post, post_mat, Vector3(0, 1.3, 0))
+		var bulb := SphereMesh.new()
+		bulb.radius = 0.22; bulb.height = 0.36; bulb.radial_segments = 6; bulb.rings = 4
+		StyleFactory.add_mesh(lnode, bulb, bulb_mat, Vector3(0, 2.65, 0), Vector3.ZERO, Vector3.ONE, false)
+		var light := OmniLight3D.new()
+		light.light_color = Color("#ffbc66")
+		light.light_energy = 0.6
+		light.omni_range = 10.5
+		light.position = Vector3(0, 2.75, 0)
+		lnode.add_child(light)
+		town_lantern_lights.append(light)
+		add_child(lnode)
+
+
+func _build_ambient_particles() -> void:
+	# Floating golden sun-motes / pollen drifting lazily across the meadow
+	sun_motes = GPUParticles3D.new()
+	sun_motes.name = "GoldenPollen"
+	sun_motes.amount = 140
+	sun_motes.lifetime = 8.0
+	sun_motes.position = Vector3(0.0, 2.8, 0.0)
+	sun_motes.visibility_aabb = AABB(Vector3(-60, -4, -60), Vector3(120, 14, 120))
+	var pmat := ParticleProcessMaterial.new()
+	pmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pmat.emission_box_extents = Vector3(52.0, 2.2, 52.0)
+	pmat.direction = Vector3(1.0, 0.15, 0.5)
+	pmat.spread = 35.0
+	pmat.gravity = Vector3(0.0, 0.05, 0.0)
+	pmat.initial_velocity_min = 0.35
+	pmat.initial_velocity_max = 0.85
+	pmat.scale_min = 0.06
+	pmat.scale_max = 0.13
+	sun_motes.process_material = pmat
+
+	var m := SphereMesh.new()
+	m.radius = 0.5
+	m.height = 1.0
+	m.radial_segments = 4
+	m.rings = 2
+	var smat := StandardMaterial3D.new()
+	smat.albedo_color = Color("#fff6b0")
+	smat.emission_enabled = true
+	smat.emission = Color("#ffe985")
+	smat.emission_energy_multiplier = 1.8
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.material = smat
+	sun_motes.draw_pass_1 = m
+	add_child(sun_motes)
+
+	# Evening/night meadow fireflies
+	fireflies = GPUParticles3D.new()
+	fireflies.name = "NightFireflies"
+	fireflies.amount = 90
+	fireflies.lifetime = 6.5
+	fireflies.emitting = false
+	fireflies.position = Vector3(0.0, 2.0, 0.0)
+	fireflies.visibility_aabb = AABB(Vector3(-60, -4, -60), Vector3(120, 14, 120))
+	var fmat := ParticleProcessMaterial.new()
+	fmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	fmat.emission_box_extents = Vector3(50.0, 1.8, 50.0)
+	fmat.gravity = Vector3.ZERO
+	fmat.initial_velocity_min = 0.25
+	fmat.initial_velocity_max = 0.65
+	fmat.spread = 180.0
+	fmat.scale_min = 0.09
+	fmat.scale_max = 0.16
+	fireflies.process_material = fmat
+
+	var fm := SphereMesh.new()
+	fm.radius = 0.5
+	fm.height = 1.0
+	fm.radial_segments = 4
+	fm.rings = 2
+	var f_draw := StandardMaterial3D.new()
+	f_draw.albedo_color = Color("#d8ff82")
+	f_draw.emission_enabled = true
+	f_draw.emission = Color("#c8ff66")
+	f_draw.emission_energy_multiplier = 2.8
+	f_draw.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.material = f_draw
+	fireflies.draw_pass_1 = fm
+	add_child(fireflies)

@@ -1,19 +1,19 @@
-# Dependencies
-node_modules/
+# Godot 4+ specific ignores
+.godot/
 
-# Build output
-dist/
+# Godot-specific ignores
+*.translation
 
-# OS & Logs
+# Export presets & build artifacts
+export_presets.cfg
+build/
+exports/
+
+# OS & Editors
 .DS_Store
 Thumbs.db
+*.tmp
 *.log
-npm-debug.log*
-
-# Editors
 .vscode/*
-!.vscode/extensions.json
 !.vscode/settings.json
 .idea/
-*.swp
-*.swo
