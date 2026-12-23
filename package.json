@@ -1,0 +1,21 @@
+{
+  "name": "glow-isle",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GlowIsle (萤屿物语) — 2.5D HD-2D Pixel Sandbox RPG, Farming & Pet Companion PC Game",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6"
+  }
+}
