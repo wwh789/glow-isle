@@ -1,7 +1,12 @@
-name: Build Standalone Playable Packages
+name: Build & Publish Standalone Playable Packages
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v0.1.0)'
+        required: false
+        default: 'v0.1.0'
   push:
     tags:
       - 'v*'
@@ -10,11 +15,12 @@ permissions:
   contents: write
 
 jobs:
-  export:
+  export-and-release:
     runs-on: ubuntu-latest
     env:
       GODOT_VERSION: "4.8-stable"
       TEMPLATE_DIR: "4.8.stable"
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -36,13 +42,77 @@ jobs:
       - name: Export Windows x64, macOS Universal, and Linux x64
         run: |
           mkdir -p exports/windows exports/macos exports/linux dist
-          "$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path . --export-release "Windows Desktop" exports/windows/ElviaARPG.exe
-          "$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path . --export-release "macOS" exports/macos/ElviaARPG-macOS.zip
-          "$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path . --export-release "Linux" exports/linux/ElviaARPG.x86_64
-          cp README.md exports/windows/README.txt
-          (cd exports/windows && zip -9 -r ../../dist/ElviaARPG-Windows-x64.zip ElviaARPG.exe README.txt)
-          cp exports/macos/ElviaARPG-macOS.zip dist/ElviaARPG-macOS.zip
-          (cd exports/linux && zip -9 -r ../../dist/ElviaARPG-Linux-x64.zip ElviaARPG.x86_64)
+          "$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64" --headless --audio-driver Dummy --path . --export-release "Windows Desktop" "$PWD/exports/windows/ElviaARPG.exe"
+          "$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64" --headless --audio-driver Dummy --path . --export-release "macOS" "$PWD/exports/macos/ElviaARPG-macOS.zip"
+          "$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64" --headless --audio-driver Dummy --path . --export-release "Linux" "$PWD/exports/linux/ElviaARPG.x86_64"
+          chmod +x "$PWD/exports/linux/ElviaARPG.x86_64"
+
+          # Verify exported Linux standalone binary directly
+          "$PWD/exports/linux/ElviaARPG.x86_64" --headless --audio-driver Dummy -- --smoke-test
+
+          cat << 'EOF' > exports/windows/README.txt
+          伊尔薇亚 · 田园奇幻探索 ARPG (免安装双击试玩版)
+          ================================================
+
+          直接双击 ElviaARPG.exe 即可开始游玩，无需安装 Godot 或任何运行库！
+
+          【基础操控】
+          - W A S D       : 360° 自由移动（与瞄准解耦，支持边退边射）
+          - 鼠标移动       : 自由瞄准
+          - 鼠标左键       : 射箭 / 挥剑 / 采集浆果、树枝、矿石
+          - 鼠标右键       : 蓄力风箭 / 与城镇 NPC、委托公告板、篝火交互
+          - Space         : 抛物线跳跃（可直接跳过野蜂林地的黄绿花篱）
+          - Shift         : 短距冲刺
+          - 1 / 2 / 3 / 4 : 切换 铁剑 / 风语长弓（默认） / 伐木斧 / 矿镐
+          - Q / E / G / R : 释放天赋树解锁的主动技能
+          - F             : 快捷饮用活力红药水
+          - Enter / T     : 与附近 NPC / 公告板 / 篝火交互
+          - I / C / M / L / N / Esc : 背包 / 角色 / 大地图 / 委托 / 天赋树 / 设置与存档
+
+          【开局提示】
+          1. 开局自带 1 点天赋点，按 N 打开天赋树即可立即解锁「多重箭 (Q)」或「后跃射击 (E)」。
+          2. 沿乡间土路向东北方向前进即可抵达「伊尔薇亚小镇」，体验接委托、强化武器与篝火休息。
+          3. 存档自动写入系统用户目录，可按 Esc 手动保存或在篝火休息自动保存。
+          EOF
+
+          (cd exports/windows && zip -9 "$GITHUB_WORKSPACE/dist/ElviaARPG-Windows-x64.zip" ElviaARPG.exe README.txt)
+          cp exports/macos/ElviaARPG-macOS.zip "$GITHUB_WORKSPACE/dist/ElviaARPG-macOS.zip"
+          (cd exports/linux && zip -9 "$GITHUB_WORKSPACE/dist/ElviaARPG-Linux-x64.zip" ElviaARPG.x86_64)
+          ls -lh dist/
+
+      - name: Publish GitHub Release
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${{ github.event.inputs.tag || 'v0.1.0' }}"
+          fi
+
+          cat << 'EOF' > /tmp/release_notes.md
+          无需安装 Godot 引擎或任何运行库，下载对应系统压缩包解压后即可**双击直接游玩**！
+
+          ### 下载与启动方式
+          - **Windows 64 位**：下载 `ElviaARPG-Windows-x64.zip`，解压后直接双击 **`ElviaARPG.exe`** 即可进入暖阳草甸（所有脚本、着色器与资源均已内嵌为单文件，采用通用 OpenGL 兼容渲染）。
+          - **macOS（Apple Silicon / Intel 通用）**：下载 `ElviaARPG-macOS.zip`，解压后双击运行应用；若首次打开触发系统未签名提示，**右键点击应用 → 选择「打开」**即可放行。
+          - **Linux 64 位**：下载 `ElviaARPG-Linux-x64.zip`，解压后运行 `./ElviaARPG.x86_64`。
+
+          ### 试玩内容（Phase 1 ~ Phase 4 完整闭环）
+          - 吉卜力手绘清新风 120m×120m 开放草甸、GPU 风吹草海、流动云影、树冠遮挡淡出
+          - 3D 立体可动主角、4 把武器/工具切换（`1~4`）、`WASD` + 鼠标解耦风筝射箭、右键蓄力箭、`Space` 跨越花篱跳跃
+          - Lv.1 草甸史莱姆、Lv.2 主动警戒野蜂（红菱形 `！` + 蜂群联动 + 首次教学卡）、Lv.3 精英蜂王、地面胶囊名牌磁吸掉落物
+          - 1:1 五区 HUD、圆形小地图、昼夜时钟（`☀ 1日 15:30`）、3 分支 8 节点天赋树（`N` 解锁 `Q/E/G/R` 技能）、完整系统面板（`I/C/M/L/N/Esc`）
+          - 伊尔薇亚小镇（委托公告板、铁匠武器强化与杂货铺、NPC 对话、篝火休息至次日 `07:00`）、零素材程序化探索/战斗 BGM 与音效、本地 JSON 存档
+          EOF
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.zip --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "${TAG} 伊尔薇亚 · 免安装双击试玩版（Godot 4）" --notes-file /tmp/release_notes.md
+          else
+            gh release create "$TAG" dist/*.zip \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "${TAG} 伊尔薇亚 · 免安装双击试玩版（Godot 4）" \
+              --notes-file /tmp/release_notes.md
+          fi
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
