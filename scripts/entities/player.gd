@@ -35,15 +35,35 @@ var _heal_aura_timer: float = 0.0
 var _heal_tick_timer: float = 0.0
 var _walk_phase: float = 0.0
 
+# Articulated full-body combat & tool animation state
+var _action_kind: String = ""
+var _action_time: float = 0.0
+var _action_dur: float = 0.0
+var _sword_combo: int = 0
+var _bow_draw: float = 0.0
+var _bow_recoil: float = 0.0
+var _bow_aim_hold: float = 0.0
+var _quick_draw_timer: float = 0.0
+var _pending_quick_shot: float = 0.0
+var _land_squash: float = 0.0
+var capture_freeze: bool = false
+
 var _visual: Node3D
 var _shadow: MeshInstance3D
 var _torso: Node3D
+var _head_root: Node3D
 var _left_leg: Node3D
 var _right_leg: Node3D
 var _left_arm: Node3D
 var _right_arm: Node3D
 var _scarf_tail: Node3D
 var _charge_ring: MeshInstance3D
+var _bow_upper_limb: Node3D
+var _bow_lower_limb: Node3D
+var _bow_string_top: MeshInstance3D
+var _bow_string_bot: MeshInstance3D
+var _nocked_arrow: Node3D
+var _nocked_tip_mat: StandardMaterial3D
 var _weapon_meshes: Dictionary = {}
 var _flash_mats: Array[ShaderMaterial] = []
 
@@ -166,9 +186,10 @@ func _build_3d_hero_model() -> void:
 	_build_weapons(leather_mat, gold_mat)
 
 	# Smooth Chibi Head + Sculpted Layered Forest-Green Hair & Soft Ranger Cap
-	var head_root := Node3D.new()
-	head_root.position = Vector3(0, 0.70, 0)
-	_torso.add_child(head_root)
+	_head_root = Node3D.new()
+	_head_root.position = Vector3(0, 0.70, 0)
+	_torso.add_child(_head_root)
+	var head_root := _head_root
 
 	var head := SphereMesh.new()
 	head.radius = 0.27; head.height = 0.52; head.radial_segments = 14; head.rings = 8
@@ -238,67 +259,169 @@ func _make_arm(x_off: float, sleeve_mat: Material, skin_mat: Material) -> Node3D
 
 
 func _build_weapons(wood_mat: Material, gold_mat: Material) -> void:
-	var steel_mat := StyleFactory.make_cel_mat(Color("#d5e2f0"), 0.45, 0.3)
-	var bow_wood := StyleFactory.make_cel_mat(Color("#9e6b3b"), 0.22)
+	var steel_mat := StyleFactory.make_cel_mat(Color("#dce8f5"), 0.48, 0.28)
+	var dark_steel := StyleFactory.make_cel_mat(Color("#7d8b9e"), 0.32, 0.38)
+	var bow_wood := StyleFactory.make_cel_mat(Color("#9e6b3b"), 0.24)
+	var ruby_mat := StyleFactory.make_cel_mat(Color("#d94343"), 0.45, 0.25)
 	var string_mat := StandardMaterial3D.new()
 	string_mat.albedo_color = Color("#f6ffd6")
 	string_mat.emission_enabled = true
 	string_mat.emission = Color("#d8ff7a")
-	string_mat.emission_energy_multiplier = 1.2
+	string_mat.emission_energy_multiplier = 1.4
 	string_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
-	# Slot 1: Iron Sword (Right hand)
+	# Slot 1: Refined Silver-Edge Iron Sword (Right hand — natural fighter angle so horizontal slash extends cleanly forward!)
 	var sword := Node3D.new()
-	sword.position = Vector3(0, -0.36, 0.1)
-	sword.rotation_degrees = Vector3(68, 0, -10)
-	var hilt := CylinderMesh.new(); hilt.top_radius = 0.03; hilt.bottom_radius = 0.035; hilt.height = 0.28
-	StyleFactory.add_mesh(sword, hilt, wood_mat, Vector3(0, 0.04, 0))
-	var guard := BoxMesh.new(); guard.size = Vector3(0.28, 0.06, 0.08)
-	StyleFactory.add_mesh(sword, guard, gold_mat, Vector3(0, 0.2, 0))
-	var blade := BoxMesh.new(); blade.size = Vector3(0.11, 0.78, 0.04)
-	StyleFactory.add_mesh(sword, blade, steel_mat, Vector3(0, 0.62, 0))
+	sword.position = Vector3(0, -0.35, 0.04)
+	sword.rotation_degrees = Vector3(148, 0, -6)
+	var pommel := SphereMesh.new(); pommel.radius = 0.055; pommel.height = 0.11; pommel.radial_segments = 8
+	StyleFactory.add_mesh(sword, pommel, ruby_mat, Vector3(0, -0.10, 0))
+	var hilt := CylinderMesh.new(); hilt.top_radius = 0.032; hilt.bottom_radius = 0.036; hilt.height = 0.26; hilt.radial_segments = 8
+	StyleFactory.add_mesh(sword, hilt, wood_mat, Vector3(0, 0.05, 0))
+	var guard := BoxMesh.new(); guard.size = Vector3(0.34, 0.068, 0.095)
+	StyleFactory.add_mesh(sword, guard, gold_mat, Vector3(0, 0.20, 0))
+	var blade := BoxMesh.new(); blade.size = Vector3(0.125, 0.72, 0.040)
+	StyleFactory.add_mesh(sword, blade, steel_mat, Vector3(0, 0.58, 0))
+	var fuller := BoxMesh.new(); fuller.size = Vector3(0.036, 0.56, 0.046)
+	StyleFactory.add_mesh(sword, fuller, dark_steel, Vector3(0, 0.54, 0))
+	var tip := PrismMesh.new(); tip.size = Vector3(0.125, 0.24, 0.040)
+	StyleFactory.add_mesh(sword, tip, steel_mat, Vector3(0, 1.06, 0))
 	_right_arm.add_child(sword)
 	_weapon_meshes[1] = sword
 
-	# Slot 2: Wind Bow (Left hand held forward!)
+	# Slot 2: Articulated Wind Recurve Bow (Left hand) with flexing limbs, dynamic V-string & glowing nocked arrow!
 	var bow := Node3D.new()
-	bow.position = Vector3(0.02, -0.28, 0.28)
-	bow.rotation_degrees = Vector3(12, 0, 8)
-	var limb := BoxMesh.new(); limb.size = Vector3(0.06, 0.44, 0.08)
-	StyleFactory.add_mesh(bow, limb, bow_wood, Vector3(0, 0.24, -0.05), Vector3(-22, 0, 0))
-	StyleFactory.add_mesh(bow, limb, bow_wood, Vector3(0, -0.24, -0.05), Vector3(22, 0, 0))
-	var grip := CylinderMesh.new(); grip.top_radius = 0.04; grip.bottom_radius = 0.04; grip.height = 0.2
+	bow.position = Vector3(0.0, -0.36, 0.05)
+	bow.rotation_degrees = Vector3(90, 0, 0)
+
+	var grip := CylinderMesh.new(); grip.top_radius = 0.045; grip.bottom_radius = 0.045; grip.height = 0.24; grip.radial_segments = 8
 	StyleFactory.add_mesh(bow, grip, gold_mat, Vector3(0, 0, 0.02))
-	var bowstring := CylinderMesh.new(); bowstring.top_radius = 0.012; bowstring.bottom_radius = 0.012; bowstring.height = 0.84
-	StyleFactory.add_mesh(bow, bowstring, string_mat, Vector3(0, 0, -0.15), Vector3.ZERO, Vector3.ONE, false)
+
+	# Upper flexible bow limb
+	_bow_upper_limb = Node3D.new()
+	_bow_upper_limb.position = Vector3(0, 0.10, 0.0)
+	var limb_seg := CapsuleMesh.new(); limb_seg.radius = 0.038; limb_seg.height = 0.56; limb_seg.radial_segments = 8
+	var tip_cap := SphereMesh.new(); tip_cap.radius = 0.042; tip_cap.height = 0.09
+	StyleFactory.add_mesh(_bow_upper_limb, limb_seg, bow_wood, Vector3(0, 0.24, -0.09), Vector3(-24, 0, 0))
+	StyleFactory.add_mesh(_bow_upper_limb, tip_cap, gold_mat, Vector3(0, 0.49, -0.21))
+	bow.add_child(_bow_upper_limb)
+
+	# Lower flexible bow limb
+	_bow_lower_limb = Node3D.new()
+	_bow_lower_limb.position = Vector3(0, -0.10, 0.0)
+	StyleFactory.add_mesh(_bow_lower_limb, limb_seg, bow_wood, Vector3(0, -0.24, -0.09), Vector3(24, 0, 0))
+	StyleFactory.add_mesh(_bow_lower_limb, tip_cap, gold_mat, Vector3(0, -0.49, -0.21))
+	bow.add_child(_bow_lower_limb)
+
+	# Dynamic 2-segment V-bowstring (vertices smoothly stretch backward when drawing!)
+	var seg_cyl := CylinderMesh.new(); seg_cyl.top_radius = 0.015; seg_cyl.bottom_radius = 0.015; seg_cyl.height = 1.0; seg_cyl.radial_segments = 6
+	_bow_string_top = StyleFactory.add_mesh(bow, seg_cyl, string_mat, Vector3(0, 0.29, -0.21), Vector3.ZERO, Vector3(1, 0.58, 1), false)
+	_bow_string_bot = StyleFactory.add_mesh(bow, seg_cyl, string_mat, Vector3(0, -0.29, -0.21), Vector3.ZERO, Vector3(1, 0.58, 1), false)
+
+	# Glowing Wind Arrow visibly nocked on the bowstring during draw & charge!
+	_nocked_arrow = Node3D.new()
+	var shaft := CylinderMesh.new(); shaft.top_radius = 0.020; shaft.bottom_radius = 0.020; shaft.height = 0.98; shaft.radial_segments = 6
+	var shaft_mat := StandardMaterial3D.new()
+	shaft_mat.albedo_color = Color("#e8ffa8")
+	shaft_mat.emission_enabled = true
+	shaft_mat.emission = Color("#baff5c")
+	shaft_mat.emission_energy_multiplier = 1.8
+	shaft_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	StyleFactory.add_mesh(_nocked_arrow, shaft, shaft_mat, Vector3(0, 0, 0.48), Vector3(90, 0, 0), Vector3.ONE, false)
+	_nocked_tip_mat = StandardMaterial3D.new()
+	_nocked_tip_mat.albedo_color = Color("#fff699")
+	_nocked_tip_mat.emission_enabled = true
+	_nocked_tip_mat.emission = Color("#d8ff66")
+	_nocked_tip_mat.emission_energy_multiplier = 2.6
+	_nocked_tip_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var a_tip := CylinderMesh.new(); a_tip.top_radius = 0.0; a_tip.bottom_radius = 0.072; a_tip.height = 0.22; a_tip.radial_segments = 5
+	StyleFactory.add_mesh(_nocked_arrow, a_tip, _nocked_tip_mat, Vector3(0, 0, 1.03), Vector3(90, 0, 0), Vector3.ONE, false)
+	var fletch := BoxMesh.new(); fletch.size = Vector3(0.13, 0.015, 0.17)
+	StyleFactory.add_mesh(_nocked_arrow, fletch, string_mat, Vector3(0, 0, 0.06), Vector3.ZERO, Vector3.ONE, false)
+	StyleFactory.add_mesh(_nocked_arrow, fletch, string_mat, Vector3(0, 0, 0.06), Vector3(0, 0, 90), Vector3.ONE, false)
+	_nocked_arrow.visible = false
+	bow.add_child(_nocked_arrow)
+
 	_left_arm.add_child(bow)
 	_weapon_meshes[2] = bow
 
-	# Slot 3: Forester Axe (Right hand)
+	# Slot 3: Curved Crescent Forester Axe (Right hand — blade faces forward/down during overhead chop!)
 	var axe := Node3D.new()
-	axe.position = Vector3(0, -0.36, 0.1)
-	axe.rotation_degrees = Vector3(65, 0, 0)
-	var a_handle := CylinderMesh.new(); a_handle.top_radius = 0.032; a_handle.bottom_radius = 0.038; a_handle.height = 0.82
-	StyleFactory.add_mesh(axe, a_handle, wood_mat, Vector3(0, 0.34, 0))
-	var a_head := BoxMesh.new(); a_head.size = Vector3(0.07, 0.26, 0.32)
-	StyleFactory.add_mesh(axe, a_head, steel_mat, Vector3(0, 0.68, 0.12))
+	axe.position = Vector3(0, -0.35, 0.04)
+	axe.rotation_degrees = Vector3(145, 0, 0)
+	var a_handle := CylinderMesh.new(); a_handle.top_radius = 0.034; a_handle.bottom_radius = 0.040; a_handle.height = 0.94; a_handle.radial_segments = 8
+	StyleFactory.add_mesh(axe, a_handle, wood_mat, Vector3(0, 0.39, 0))
+	var a_collar := BoxMesh.new(); a_collar.size = Vector3(0.10, 0.18, 0.13)
+	StyleFactory.add_mesh(axe, a_collar, dark_steel, Vector3(0, 0.78, 0.0))
+	var a_blade := BoxMesh.new(); a_blade.size = Vector3(0.060, 0.34, 0.30)
+	StyleFactory.add_mesh(axe, a_blade, steel_mat, Vector3(0, 0.78, 0.17))
+	var a_edge := PrismMesh.new(); a_edge.size = Vector3(0.36, 0.12, 0.048)
+	StyleFactory.add_mesh(axe, a_edge, steel_mat, Vector3(0, 0.78, 0.36), Vector3(0, 90, -90))
 	_right_arm.add_child(axe)
 	_weapon_meshes[3] = axe
 
-	# Slot 4: Pickaxe (Right hand)
+	# Slot 4: Sculpted Curved Miner's Pickaxe (Right hand — prongs arc forward & down on overhead slam!)
 	var pick := Node3D.new()
-	pick.position = Vector3(0, -0.36, 0.1)
-	pick.rotation_degrees = Vector3(65, 0, 0)
-	StyleFactory.add_mesh(pick, a_handle, wood_mat, Vector3(0, 0.34, 0))
-	var p_head := BoxMesh.new(); p_head.size = Vector3(0.58, 0.09, 0.09)
-	StyleFactory.add_mesh(pick, p_head, steel_mat, Vector3(0, 0.7, 0))
+	pick.position = Vector3(0, -0.35, 0.04)
+	pick.rotation_degrees = Vector3(145, 0, 0)
+	StyleFactory.add_mesh(pick, a_handle, wood_mat, Vector3(0, 0.39, 0))
+	var p_hub := BoxMesh.new(); p_hub.size = Vector3(0.12, 0.15, 0.14)
+	StyleFactory.add_mesh(pick, p_hub, dark_steel, Vector3(0, 0.80, 0))
+	var p_prong := CylinderMesh.new(); p_prong.top_radius = 0.014; p_prong.bottom_radius = 0.056; p_prong.height = 0.42; p_prong.radial_segments = 6
+	StyleFactory.add_mesh(pick, p_prong, steel_mat, Vector3(0, 0.75, 0.21), Vector3(108, 0, 0))
+	StyleFactory.add_mesh(pick, p_prong, steel_mat, Vector3(0, 0.75, -0.21), Vector3(-108, 0, 0))
 	_right_arm.add_child(pick)
 	_weapon_meshes[4] = pick
+
+	_update_bow_visual(0.0, 0.0, false)
 
 
 func _on_weapon_changed(slot: int) -> void:
 	for k in _weapon_meshes.keys():
 		(_weapon_meshes[k] as Node3D).visible = (int(k) == slot)
+	if slot != 2:
+		_is_charging = false
+		_charge_ring.visible = false
+		_bow_draw = 0.0
+		_bow_recoil = 0.0
+		_bow_aim_hold = 0.0
+		_quick_draw_timer = 0.0
+		_update_bow_visual(0.0, 0.0, false)
+
+
+func _update_bow_visual(draw_t: float, recoil_t: float, show_arrow: bool) -> void:
+	if _bow_upper_limb == null:
+		return
+	var flex := draw_t * 0.28 - recoil_t * 0.09
+	_bow_upper_limb.rotation.x = -flex
+	_bow_lower_limb.rotation.x = flex
+
+	var tip_y := 0.59 - draw_t * 0.05
+	var tip_z := -0.21 - draw_t * 0.11
+	var twang := sin(recoil_t * 42.0) * recoil_t * 0.055
+	var nock_z := -0.21 - draw_t * 0.45 + twang
+	var top_pt := Vector3(0.0, tip_y, tip_z)
+	var bot_pt := Vector3(0.0, -tip_y, tip_z)
+	var nock_pt := Vector3(0.0, 0.0, nock_z)
+
+	_place_string_segment(_bow_string_top, top_pt, nock_pt)
+	_place_string_segment(_bow_string_bot, bot_pt, nock_pt)
+
+	_nocked_arrow.visible = show_arrow
+	if show_arrow:
+		_nocked_arrow.position = Vector3(0.0, 0.0, nock_z)
+		var glow_col := Color("#cfff66").lerp(Color("#ffe24d"), clampf(draw_t, 0.0, 1.0))
+		_nocked_tip_mat.emission = glow_col
+		_nocked_tip_mat.emission_energy_multiplier = lerpf(1.7, 4.0, draw_t)
+
+
+func _place_string_segment(seg: MeshInstance3D, a: Vector3, b: Vector3) -> void:
+	var diff := b - a
+	var seg_len := maxf(0.02, diff.length())
+	seg.position = (a + b) * 0.5
+	seg.scale = Vector3(1.0, seg_len, 1.0)
+	# Segment lies in YZ plane (x == 0), CylinderMesh runs along local Y
+	seg.rotation = Vector3(atan2(diff.z, diff.y), 0.0, 0.0)
 
 
 func update_aim(cam: Camera3D, mouse_pos: Vector2) -> void:
@@ -338,12 +461,39 @@ func take_enemy_hit(damage: float, push_dir: Vector3) -> void:
 		GameState.toast_requested.emit("重整旗鼓！", "已在安全地点恢复全部生命与法力", Color(0.96, 0.72, 0.45))
 
 
+func _start_action(kind: String, duration: float) -> void:
+	_action_kind = kind
+	_action_time = 0.0
+	_action_dur = duration
+	_swing_timer = duration
+
+
 func step_player(delta: float, input_blocked: bool) -> void:
+	if capture_freeze:
+		return
 	_attack_cd = maxf(0.0, _attack_cd - delta)
 	_sprint_cd = maxf(0.0, _sprint_cd - delta)
 	_sprint_timer = maxf(0.0, _sprint_timer - delta)
 	_backflip_timer = maxf(0.0, _backflip_timer - delta)
 	_swing_timer = maxf(0.0, _swing_timer - delta)
+	_bow_recoil = maxf(0.0, _bow_recoil - delta * 5.2)
+	_bow_aim_hold = maxf(0.0, _bow_aim_hold - delta)
+	_quick_draw_timer = maxf(0.0, _quick_draw_timer - delta)
+	_land_squash = maxf(0.0, _land_squash - delta * 5.5)
+
+	# Complete snappy quick-shot bow draw anticipation -> release wind arrow!
+	if _pending_quick_shot > 0.0:
+		_pending_quick_shot -= delta
+		if _pending_quick_shot <= 0.0:
+			_pending_quick_shot = 0.0
+			if GameState.active_slot == 2:
+				_release_quick_arrow()
+
+	if _action_kind != "":
+		_action_time += delta
+		if _action_time >= _action_dur:
+			_action_kind = ""
+			_action_time = 0.0
 
 	if _invuln_timer > 0.0:
 		_invuln_timer = maxf(0.0, _invuln_timer - delta)
@@ -418,7 +568,7 @@ func step_player(delta: float, input_blocked: bool) -> void:
 			_cast_piercing_sun()
 
 		# Left-click continuous/tap primary attack
-		if Input.is_action_pressed("attack") and not _is_charging and _attack_cd <= 0.0:
+		if Input.is_action_pressed("attack") and not _is_charging and _attack_cd <= 0.0 and _pending_quick_shot <= 0.0:
 			_perform_primary_attack()
 
 		# Right-click: either interact near NPC/Board/Campfire OR Charged Wind Shot!
@@ -427,6 +577,7 @@ func step_player(delta: float, input_blocked: bool) -> void:
 			if not near_npc.is_empty():
 				interacted_requested.emit()
 			elif GameState.active_slot == 2:
+				_pending_quick_shot = 0.0
 				_is_charging = true
 				_charge_time = 0.0
 		if _is_charging:
@@ -451,6 +602,7 @@ func step_player(delta: float, input_blocked: bool) -> void:
 			_jump_vel = 0.0
 			if _was_airborne:
 				_was_airborne = false
+				_land_squash = 1.0
 				AudioSynth.play_land()
 				if _vfx != null:
 					_vfx.spawn_dust(position, 5)
@@ -465,7 +617,7 @@ func step_player(delta: float, input_blocked: bool) -> void:
 
 	# Calculate horizontal velocity (decoupled from aim direction!)
 	var spd := BASE_SPEED * GameState.get_move_speed_mult()
-	if _is_charging or (not input_blocked and Input.is_action_pressed("attack") and GameState.active_slot == 2):
+	if _is_charging or _pending_quick_shot > 0.0 or (not input_blocked and Input.is_action_pressed("attack") and GameState.active_slot == 2):
 		spd *= GameState.get_draw_move_penalty()
 	if _sprint_timer > 0.0:
 		spd *= 1.95
@@ -482,18 +634,27 @@ func step_player(delta: float, input_blocked: bool) -> void:
 	position.z = clampf(position.z, -54.5, 54.5)
 	position.y = WorldMath.get_height(position.x, position.z)
 
-	# Visual elevation + grounded shrinking/fading elliptical shadow
+	# Visual elevation, landing squash/stretch & grounded shrinking elliptical shadow
 	_visual.position.y = jump_height
+	if jump_height > 0.08:
+		var stretch := clampf(_jump_vel * 0.012, -0.06, 0.12)
+		_visual.scale = Vector3(1.0 - stretch * 0.45, 1.0 + stretch, 1.0 - stretch * 0.45)
+	elif _land_squash > 0.01:
+		var sq := sin(_land_squash * PI) * 0.16
+		_visual.scale = Vector3(1.0 + sq * 0.65, 1.0 - sq, 1.0 + sq * 0.65)
+	else:
+		_visual.scale = Vector3.ONE
+
 	var sh_scale := clampf(1.0 - jump_height * 0.16, 0.48, 1.0)
 	_shadow.scale = Vector3(sh_scale, 1.0, sh_scale)
 
-	# Smoothly face mouse aim while shooting/charging, or face movement direction while exploring
-	var attacking_or_aiming := _is_charging or _swing_timer > 0.0 or (not input_blocked and Input.is_action_pressed("attack"))
+	# Smoothly face mouse aim while shooting/charging/attacking, or face movement direction while exploring
+	var attacking_or_aiming := _is_charging or _pending_quick_shot > 0.0 or _bow_aim_hold > 0.0 or _swing_timer > 0.0 or (not input_blocked and Input.is_action_pressed("attack"))
 	var look_dir := aim_dir if attacking_or_aiming else (move_vec if move_vec.length_squared() > 0.01 else aim_dir)
 	var target_yaw := atan2(look_dir.x, look_dir.z)
-	_visual.rotation.y = lerp_angle(_visual.rotation.y, target_yaw, minf(1.0, delta * 15.0))
+	_visual.rotation.y = lerp_angle(_visual.rotation.y, target_yaw, minf(1.0, delta * 18.0))
 
-	# Footstep grass rustle + limb animation
+	# Footstep grass rustle + full-body limb/weapon animation
 	var moving := move_vec.length_squared() > 0.02
 	if moving and jump_height <= 0.02:
 		_footstep_timer -= delta
@@ -503,61 +664,240 @@ func step_player(delta: float, input_blocked: bool) -> void:
 			if _vfx != null and randf() < 0.45:
 				_vfx.spawn_burst(position + Vector3(0, 0.1, 0), Color("#b9d66b"), 2, 1.6, 5.5, 0.55)
 
-	_animate_limbs(delta, moving)
+	_animate_limbs(delta, moving, not input_blocked and Input.is_action_pressed("attack"))
 
 
-func _animate_limbs(delta: float, moving: bool) -> void:
+func _animate_limbs(delta: float, moving: bool, attack_held: bool) -> void:
+	var blend := minf(1.0, delta * 22.0)
+
+	# 1. Legs, Torso bob & Cloak tail
 	if jump_height > 0.08:
-		_left_leg.rotation.x = 0.45
-		_right_leg.rotation.x = -0.35
-		_scarf_tail.rotation.x = 0.65
+		_left_leg.rotation.x = lerpf(_left_leg.rotation.x, 0.55 if _jump_vel > 0.0 else -0.25, blend)
+		_right_leg.rotation.x = lerpf(_right_leg.rotation.x, -0.42 if _jump_vel > 0.0 else 0.35, blend)
+		_scarf_tail.rotation.x = 0.72
 	elif moving:
-		_walk_phase += delta * 11.5
+		_walk_phase += delta * (15.5 if _sprint_timer > 0.0 else 11.5)
 		var sw := sin(_walk_phase) * 0.68
 		_left_leg.rotation.x = sw
 		_right_leg.rotation.x = -sw
-		_torso.position.y = 0.52 + absf(cos(_walk_phase)) * 0.05
-		_scarf_tail.rotation.x = 0.55 + sin(_walk_phase * 2.0) * 0.16
+		_torso.position.y = 0.50 + absf(cos(_walk_phase)) * 0.055
+		_scarf_tail.rotation.x = (0.85 if _sprint_timer > 0.0 else 0.55) + sin(_walk_phase * 2.0) * 0.16
 	else:
 		_walk_phase += delta * 2.4
 		_left_leg.rotation.x = lerpf(_left_leg.rotation.x, 0.0, minf(1.0, delta * 10.0))
 		_right_leg.rotation.x = lerpf(_right_leg.rotation.x, 0.0, minf(1.0, delta * 10.0))
-		_torso.position.y = 0.52 + sin(_walk_phase) * 0.018
+		_torso.position.y = 0.50 + sin(_walk_phase) * 0.018
 		_scarf_tail.rotation.x = 0.25 + sin(_walk_phase) * 0.08
 
-	if GameState.active_slot == 2:
-		# Aiming bow pose: left arm extended holding bow, right arm drawing string!
-		_left_arm.rotation.x = -1.25
-		_right_arm.rotation.x = -1.15 if _is_charging else -0.55
-	elif _swing_timer > 0.0:
-		var p := 1.0 - (_swing_timer / 0.2)
-		_right_arm.rotation.x = -1.85 + p * 2.45
-		_left_arm.rotation.x = 0.25
+	# Default target poses (will be overridden by active weapon / combat action!)
+	var t_rot := Vector3(0.22 if _sprint_timer > 0.0 else (0.06 if moving else 0.0), 0.0, 0.0)
+	if _backflip_timer > 0.0:
+		t_rot.x = -0.45
+	var h_rot := Vector3.ZERO
+	var l_rot := Vector3(-sin(_walk_phase) * (0.52 if moving else 0.05), 0.0, 0.08)
+	var r_rot := Vector3(sin(_walk_phase) * (0.52 if moving else 0.05), 0.0, -0.08)
+	var l_pos := Vector3(-0.29, 0.50, 0.0)
+	var r_pos := Vector3(0.29, 0.50, 0.0)
+
+	# 2. Active Full-Body Weapon / Skill Animations!
+	var show_nocked := false
+	var target_draw := 0.0
+
+	if _action_kind == "cast_heal":
+		var u := clampf(_action_time / maxf(0.01, _action_dur), 0.0, 1.0)
+		var lift := sin(u * PI)
+		t_rot = Vector3(-0.14 * lift, 0.0, 0.0)
+		l_rot = Vector3(lerpf(-0.4, -2.35, lift), 0.0, 0.65 * lift)
+		r_rot = Vector3(lerpf(-0.4, -2.35, lift), 0.0, -0.65 * lift)
+	elif GameState.active_slot == 2:
+		# === WIND BOW: True Side-On Archer Stance, Elastic String Draw & Release Recoil! ===
+		var drawing_quick := _quick_draw_timer > 0.0 and _bow_recoil < 0.35
+		var in_archer_stance := _is_charging or _pending_quick_shot > 0.0 or _bow_aim_hold > 0.0 or _bow_recoil > 0.01 or attack_held
+		if _is_charging:
+			target_draw = clampf(_charge_time / 0.58, 0.16, 1.0)
+			show_nocked = true
+		elif _pending_quick_shot > 0.0:
+			# Snappy 90ms draw anticipation before firing every left-click shot!
+			var p_prog := 1.0 - clampf(_pending_quick_shot / 0.09, 0.0, 1.0)
+			target_draw = lerpf(0.32, 0.94, p_prog)
+			show_nocked = true
+		elif drawing_quick:
+			# After crisp release recoil, right hand visibly nocks & draws next arrow!
+			var q_prog := 1.0 - clampf(_quick_draw_timer / 0.24, 0.0, 1.0)
+			target_draw = lerpf(0.06, 0.88 if attack_held else 0.34, q_prog)
+			show_nocked = attack_held or q_prog > 0.25
+		else:
+			target_draw = 0.0
+			show_nocked = false
+
+		_bow_draw = lerpf(_bow_draw, target_draw, minf(1.0, delta * 28.0))
+
+		if in_archer_stance:
+			# Turn torso sideways (+0.72 rad) so left bow arm leads forward and right arm draws across chest to cheek!
+			var stance_twist := 0.72 + _bow_draw * 0.12 - _bow_recoil * 0.10
+			t_rot = Vector3(-0.06 * _bow_draw + _bow_recoil * 0.08, stance_twist, 0.0)
+			h_rot = Vector3(0.0, -stance_twist * 0.94, 0.0)
+
+			# Extended bow arm locked straight toward target (+Z), crisp kick on release!
+			l_rot = Vector3(-1.56 - _bow_recoil * 0.22, -stance_twist * 0.92, 0.06)
+			l_pos = Vector3(-0.25, 0.54, 0.08)
+
+			# Drawing hand reaches INWARD across torso (yaw -1.25 -> -1.78) right onto the V-bowstring nock point!
+			var pull := _bow_draw
+			var rec := _bow_recoil
+			r_rot = Vector3(
+				-1.54 - rec * 0.14,
+				lerpf(-1.26, -1.78, pull) - rec * 0.38,
+				lerpf(0.08, -0.18, pull)
+			)
+			r_pos = Vector3(
+				lerpf(0.20, 0.28, pull),
+				lerpf(0.53, 0.56, pull),
+				lerpf(0.06, -0.09 - rec * 0.10, pull)
+			)
+		else:
+			# Relaxed pastoral ranger bow-carry stance while jogging or standing idle
+			var bob := sin(_walk_phase) * (0.28 if moving else 0.04)
+			l_rot = Vector3(-0.82 - bob * 0.5, -0.18, 0.16)
+			r_rot = Vector3(-0.35 + bob, 0.12, -0.14)
+	elif _action_kind == "sword_a" or _action_kind == "sword_b":
+		# === IRON SWORD: Snappy 2-Hit Alternating Horizontal Combo Slash! ===
+		var u := clampf(_action_time / maxf(0.01, _action_dur), 0.0, 1.0)
+		var dir_sign := 1.0 if _action_kind == "sword_a" else -1.0
+		if u < 0.22:
+			# Anticipation coil open to swinging side
+			var k := u / 0.22
+			t_rot = Vector3(-0.10 * k, 0.68 * dir_sign * k, 0.0)
+			h_rot = Vector3(0.0, -0.52 * dir_sign * k, 0.0)
+			r_rot = Vector3(lerpf(-0.82, -1.52, k), 1.15 * dir_sign * k, -0.35 * dir_sign * k)
+			l_rot = Vector3(-0.65 * k, -0.35 * dir_sign * k, 0.30)
+		elif u < 0.58:
+			# Explosive wide horizontal cleave sweeping cleanly across front + forward lunge!
+			var k := 1.0 - pow(1.0 - ((u - 0.22) / 0.36), 3.0)
+			var twist := lerpf(0.68, -0.82, k) * dir_sign
+			t_rot = Vector3(lerpf(-0.10, 0.22, k), twist, 0.0)
+			h_rot = Vector3(0.0, -twist * 0.78, 0.0)
+			r_rot = Vector3(
+				-1.52,
+				lerpf(1.15, -1.32, k) * dir_sign,
+				lerpf(-0.35, 0.25, k) * dir_sign
+			)
+			l_rot = Vector3(lerpf(-0.65, 0.42, k), 0.45 * dir_sign * k, 0.36)
+		else:
+			# Smooth follow-through recovery to combat ready
+			var k := (u - 0.58) / 0.42
+			t_rot = Vector3(lerpf(0.22, 0.0, k), lerpf(-0.82 * dir_sign, 0.0, k), 0.0)
+			h_rot = Vector3(0.0, lerpf(0.62 * dir_sign, 0.0, k), 0.0)
+			r_rot = Vector3(lerpf(-1.52, -0.82, k), lerpf(-1.32 * dir_sign, 0.14, k), lerpf(0.25 * dir_sign, -0.18, k))
+			l_rot = Vector3(lerpf(0.42, -0.22, k), 0.0, 0.14)
+	elif _action_kind == "axe_chop":
+		# === FORESTER AXE: Heavy High-Shoulder Diagonal Woodchop! ===
+		var u := clampf(_action_time / maxf(0.01, _action_dur), 0.0, 1.0)
+		if u < 0.32:
+			var k := u / 0.32
+			t_rot = Vector3(-0.22 * k, 0.55 * k, 0.06 * k)
+			h_rot = Vector3(0.0, -0.42 * k, 0.0)
+			r_rot = Vector3(lerpf(-0.92, -2.62, k), 0.36 * k, -0.34 * k)
+			l_rot = Vector3(lerpf(-0.30, -1.55, k), -0.45 * k, 0.32 * k)
+		elif u < 0.60:
+			var k := 1.0 - pow(1.0 - ((u - 0.32) / 0.28), 3.0)
+			t_rot = Vector3(lerpf(-0.22, 0.34, k), lerpf(0.55, -0.52, k), lerpf(0.06, -0.08, k))
+			h_rot = Vector3(0.0, lerpf(-0.42, 0.38, k), 0.0)
+			r_rot = Vector3(lerpf(-2.62, -0.58, k), lerpf(0.36, -0.68, k), lerpf(-0.34, 0.22, k))
+			l_rot = Vector3(lerpf(-1.55, -0.32, k), lerpf(-0.45, 0.25, k), 0.24)
+		else:
+			var k := (u - 0.60) / 0.40
+			t_rot = Vector3(lerpf(0.34, 0.0, k), lerpf(-0.52, 0.0, k), lerpf(-0.08, 0.0, k))
+			r_rot = Vector3(lerpf(-0.58, -0.92, k), lerpf(-0.68, 0.08, k), lerpf(0.22, -0.14, k))
+			l_rot = Vector3(lerpf(-0.32, -0.18, k), 0.0, 0.12)
+	elif _action_kind == "pick_strike":
+		# === MINER'S PICKAXE: Dramatic Two-Hand Overhead Mining Slam! ===
+		var u := clampf(_action_time / maxf(0.01, _action_dur), 0.0, 1.0)
+		if u < 0.36:
+			var k := u / 0.36
+			t_rot = Vector3(-0.26 * k, 0.12 * k, 0.0)
+			r_rot = Vector3(lerpf(-0.92, -2.75, k), -0.22 * k, 0.14 * k)
+			l_rot = Vector3(lerpf(-0.30, -2.45, k), 0.36 * k, -0.22 * k)
+		elif u < 0.62:
+			var k := 1.0 - pow(1.0 - ((u - 0.36) / 0.26), 3.0)
+			t_rot = Vector3(lerpf(-0.26, 0.40, k), lerpf(0.12, -0.10, k), 0.0)
+			r_rot = Vector3(lerpf(-2.75, -0.42, k), -0.16, 0.06)
+			l_rot = Vector3(lerpf(-2.45, -0.68, k), 0.26, -0.08)
+		else:
+			var k := (u - 0.62) / 0.38
+			t_rot = Vector3(lerpf(0.40, 0.0, k), lerpf(-0.10, 0.0, k), 0.0)
+			r_rot = Vector3(lerpf(-0.42, -0.92, k), 0.06, -0.12)
+			l_rot = Vector3(lerpf(-0.68, -0.18, k), 0.0, 0.10)
 	else:
-		var sw := sin(_walk_phase) * (0.55 if moving else 0.05)
-		_left_arm.rotation.x = -sw
-		_right_arm.rotation.x = sw - 0.12
+		# Distinct ready/idle weapon stances for Sword / Axe / Pickaxe
+		var sw := sin(_walk_phase) * (0.42 if moving else 0.04)
+		if GameState.active_slot == 1:
+			r_rot = Vector3(-0.82 + sw * 0.45, 0.14, -0.18)
+			l_rot = Vector3(-0.22 - sw * 0.75, 0.0, 0.14)
+		else:
+			# Axe / Pickaxe carried ready at waist-forward angle
+			r_rot = Vector3(-0.92 + sw * 0.40, 0.08, -0.14)
+			l_rot = Vector3(-0.18 - sw * 0.80, 0.0, 0.12)
+
+	# Smoothly apply joint transforms
+	_torso.rotation = _torso.rotation.lerp(t_rot, blend)
+	if _head_root != null:
+		_head_root.rotation = _head_root.rotation.lerp(h_rot, blend)
+	_left_arm.rotation = _left_arm.rotation.lerp(l_rot, blend)
+	_right_arm.rotation = _right_arm.rotation.lerp(r_rot, blend)
+	_left_arm.position = _left_arm.position.lerp(l_pos, blend)
+	_right_arm.position = _right_arm.position.lerp(r_pos, blend)
+
+	if GameState.active_slot == 2:
+		_update_bow_visual(_bow_draw, _bow_recoil, show_nocked)
+
+
+func _release_quick_arrow() -> void:
+	_attack_cd = 0.28
+	_bow_aim_hold = 0.78
+	_bow_recoil = 1.05
+	_bow_draw = 0.0
+	_quick_draw_timer = 0.24
+	var base_dmg := float(GameState.get_base_atk()) * randf_range(0.95, 1.12)
+	var crit := randf() < 0.16
+	if crit:
+		base_dmg *= 1.55
+	_fire_arrow(aim_dir, base_dmg, 5.2, 30.0, 1, 0.0, crit, Color("#d8ff6e"), 1.0)
+	AudioSynth.play_bow_shoot(false)
 
 
 func _perform_primary_attack() -> void:
 	if GameState.active_slot == 2:
-		# Fast straight wind-trail arrow (default kiting weapon!)
-		_attack_cd = 0.34
-		var base_dmg := float(GameState.get_base_atk()) * randf_range(0.95, 1.12)
-		var crit := randf() < 0.16
-		if crit:
-			base_dmg *= 1.55
-		_fire_arrow(aim_dir, base_dmg, 5.2, 30.0, 1, 0.0, crit, Color("#d8ff6e"), 1.0)
-		AudioSynth.play_bow_shoot(false)
+		# Snappy 90ms visible bow-draw anticipation before releasing wind arrow!
+		if _bow_draw >= 0.72:
+			_release_quick_arrow()
+		else:
+			_pending_quick_shot = 0.09
+			_bow_aim_hold = 0.78
+			_attack_cd = 0.34
 		return
 
-	# Melee slash / gather swing (Sword / Axe / Pickaxe)
-	_attack_cd = 0.38
-	_swing_timer = 0.2
-	AudioSynth.play_sword_swing()
-	var slash_col := Color("#ffffff") if GameState.active_slot == 1 else Color("#ffe59e")
-	if _vfx != null:
-		_vfx.spawn_slash_arc(position + Vector3(0, 0.95, 0), aim_dir, slash_col, 2.2, false)
+	# Distinct Melee / Tool Action Animation & Feel per Slot!
+	if GameState.active_slot == 1:
+		_attack_cd = 0.34
+		var slash_kind := "sword_a" if _sword_combo == 0 else "sword_b"
+		_sword_combo = 1 - _sword_combo
+		_start_action(slash_kind, 0.32)
+		AudioSynth.play_sword_swing()
+		if _vfx != null:
+			_vfx.spawn_slash_arc(position + Vector3(0, 0.95, 0), aim_dir, Color("#ffffff"), 2.35, _sword_combo == 0)
+	elif GameState.active_slot == 3:
+		_attack_cd = 0.42
+		_start_action("axe_chop", 0.38)
+		AudioSynth.play_sword_swing()
+		if _vfx != null:
+			_vfx.spawn_slash_arc(position + Vector3(0, 0.92, 0), aim_dir, Color("#ffe08a"), 2.0, false)
+	else:
+		_attack_cd = 0.44
+		_start_action("pick_strike", 0.40)
+		AudioSynth.play_sword_swing()
+		if _vfx != null:
+			_vfx.spawn_burst(position + aim_dir * 1.25 + Vector3(0, 0.45, 0), Color("#ffd878"), 6, 3.0, 5.0, 0.7)
 
 	var hit_center := position + aim_dir * 1.45
 	if _enemies_provider.is_valid():
@@ -574,8 +914,9 @@ func _perform_primary_attack() -> void:
 		var res := _world.hit_gather_node(hit_center, 2.0, GameState.active_slot)
 		if bool(res.get("hit", false)):
 			AudioSynth.play_hit_bee()
+			var spark_col := Color("#ffd278") if GameState.active_slot == 4 else Color("#d4e675")
 			if _vfx != null:
-				_vfx.spawn_burst((res["pos"] as Vector3) + Vector3(0, 0.6, 0), Color("#d4e675"), 7, 3.2)
+				_vfx.spawn_burst((res["pos"] as Vector3) + Vector3(0, 0.6, 0), spark_col, 8, 3.6)
 			if bool(res.get("destroyed", false)) and _spawn_drop_cb.is_valid():
 				_spawn_drop_cb.call(res["pos"], String(res["item"]), 1)
 
@@ -589,6 +930,10 @@ func _release_charged_shot() -> void:
 		_perform_primary_attack()
 		return
 	_attack_cd = 0.42
+	_bow_aim_hold = 0.85
+	_bow_recoil = 1.35
+	_bow_draw = 0.0
+	_quick_draw_timer = 0.24
 	var dmg := float(GameState.get_base_atk()) * lerpf(1.25, 1.85, ratio)
 	var crit := ratio >= 0.95 or randf() < 0.25
 	if crit:
@@ -603,6 +948,11 @@ func _cast_multishot() -> void:
 			GameState.toast_requested.emit("技能未解锁：多重箭 (Q)", "按 N 打开天赋树消耗 1 天赋点解锁", Color(0.95, 0.82, 0.42))
 		return
 	GameState.consume_skill("Q", 12.0, 5.0)
+	GameState.set_active_slot(2)
+	_bow_aim_hold = 0.85
+	_bow_recoil = 1.25
+	_bow_draw = 0.0
+	_quick_draw_timer = 0.24
 	AudioSynth.play_bow_shoot(true)
 	var dmg := float(GameState.get_base_atk()) * 1.1
 	for deg in [-14.0, 0.0, 14.0]:
@@ -616,6 +966,10 @@ func _cast_backflip_shot() -> void:
 			GameState.toast_requested.emit("技能未解锁：后跃射击 (E)", "按 N 打开天赋树解锁守林分支", Color(0.95, 0.82, 0.42))
 		return
 	GameState.consume_skill("E", 10.0, 6.0)
+	GameState.set_active_slot(2)
+	_bow_aim_hold = 0.85
+	_bow_recoil = 1.15
+	_bow_draw = 0.0
 	AudioSynth.play_jump()
 	AudioSynth.play_bow_shoot(false)
 	_jump_vel = 7.8 * GameState.get_jump_mult()
@@ -633,6 +987,7 @@ func _cast_nature_heal() -> void:
 			GameState.toast_requested.emit("技能未解锁：自然愈合 (G)", "按 N 打开天赋树解锁守林分支", Color(0.95, 0.82, 0.42))
 		return
 	GameState.consume_skill("G", 18.0, 16.0)
+	_start_action("cast_heal", 0.55)
 	AudioSynth.play_heal()
 	_heal_aura_timer = 5.0
 	_heal_tick_timer = 0.05
@@ -645,6 +1000,10 @@ func _cast_piercing_sun() -> void:
 			GameState.toast_requested.emit("技能未解锁：贯日蓄力箭 (R)", "按 N 打开天赋树解锁游侠终极天赋", Color(0.95, 0.82, 0.42))
 		return
 	GameState.consume_skill("R", 25.0, 12.0)
+	GameState.set_active_slot(2)
+	_bow_aim_hold = 0.95
+	_bow_recoil = 1.45
+	_bow_draw = 0.0
 	AudioSynth.play_bow_shoot(true)
 	var dmg := float(GameState.get_base_atk()) * 2.4
 	_fire_arrow(aim_dir, dmg, 13.0, 38.0, 8, 0.0, true, Color("#ffdf4d"), 1.75)

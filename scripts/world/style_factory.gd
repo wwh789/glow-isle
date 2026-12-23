@@ -33,6 +33,17 @@ static func make_textured_cel_mat(tex: Texture2D, tint: Color = Color.WHITE) -> 
 	return mat
 
 
+static func make_arch_mat(tex: Texture2D, tint: Color = Color.WHITE, uv_scale: Vector2 = Vector2.ONE, rim: float = 0.10) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = CEL_CHAR_SHADER
+	mat.set_shader_parameter("albedo_color", tint)
+	mat.set_shader_parameter("smooth_albedo_tex", tex)
+	mat.set_shader_parameter("use_smooth_tex", true)
+	mat.set_shader_parameter("uv_scale", uv_scale)
+	mat.set_shader_parameter("rim_strength", rim)
+	return mat
+
+
 static func make_translucent_mat(col: Color, alpha: float = 0.78) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = CEL_TRANSLUCENT_SHADER
@@ -374,77 +385,222 @@ static func create_town_house(
 	roof_color: Color,
 	width: float = 5.4,
 	depth: float = 4.4,
-	wall_h: float = 2.9
+	wall_h: float = 2.9,
+	variant: String = "hall"
 ) -> Dictionary:
 	var root := Node3D.new()
-	var stone_mat := make_cel_mat(Color("#9b9a94"), 0.12)
-	var wall_mat := make_cel_mat(Color("#f4ebd4"), 0.15)
-	var timber_mat := make_cel_mat(Color("#6b4931"), 0.12)
-	var roof_mat := make_cel_mat(roof_color, 0.2)
-	var door_mat := make_cel_mat(Color("#805334"), 0.14)
+	var stone_mat := make_arch_mat(PainterlyTextures.get_stone_masonry_texture(), Color("#b4b2a8"), Vector2(2.4, 1.0), 0.10)
+	var chim_stone_mat := make_arch_mat(PainterlyTextures.get_stone_masonry_texture(), Color("#a2a098"), Vector2(1.0, 2.0), 0.12)
+	var wall_mat := make_arch_mat(PainterlyTextures.get_plaster_wall_texture(), Color("#f4ead4"), Vector2(2.0, 1.4), 0.10)
+	var timber_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#6a462c"), Vector2(1.5, 1.5), 0.10)
+	var dark_wood := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#4c3220"), Vector2(1.2, 1.2), 0.08)
+	var roof_mat := make_arch_mat(PainterlyTextures.get_roof_shingle_texture(), roof_color, Vector2(2.6, 2.2), 0.14)
+	var door_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#7d4d2c"), Vector2(1.0, 1.8), 0.12)
+	var shutter_col := roof_color.darkened(0.18)
+	var shutter_mat := make_cel_mat(shutter_col, 0.12)
+	var iron_mat := make_cel_mat(Color("#3b414a"), 0.25, 0.4)
+	var flower_leaf := make_cel_mat(Color("#548f48"), 0.18)
+	var flower_red := make_cel_mat(Color("#e85d56"), 0.22)
+	var flower_yel := make_cel_mat(Color("#f2df5c"), 0.25)
+
+	# Cozy glowing lattice casement window material
 	var win_mat := StandardMaterial3D.new()
-	win_mat.albedo_color = Color("#ffe082")
+	win_mat.albedo_texture = PainterlyTextures.get_lattice_window_texture()
+	win_mat.albedo_color = Color("#fff3cf")
 	win_mat.emission_enabled = true
-	win_mat.emission = Color("#ffb84d")
-	win_mat.emission_energy_multiplier = 0.35
+	win_mat.emission_texture = PainterlyTextures.get_lattice_window_texture()
+	win_mat.emission = Color("#ffbd59")
+	win_mat.emission_energy_multiplier = 0.45
+	win_mat.roughness = 0.55
 
-	# Stone foundation
+	# 1. Fieldstone foundation plinth + front stone porch steps
 	var f_box := BoxMesh.new()
-	f_box.size = Vector3(width + 0.35, 0.65, depth + 0.35)
-	add_mesh(root, f_box, stone_mat, Vector3(0, 0.32, 0))
+	f_box.size = Vector3(width + 0.42, 0.68, depth + 0.42)
+	add_mesh(root, f_box, stone_mat, Vector3(0, 0.34, 0))
+	var step1 := BoxMesh.new(); step1.size = Vector3(1.8, 0.26, 0.72)
+	add_mesh(root, step1, stone_mat, Vector3(0, 0.13, depth * 0.5 + 0.54))
+	var step2 := BoxMesh.new(); step2.size = Vector3(1.5, 0.48, 0.44)
+	add_mesh(root, step2, stone_mat, Vector3(0, 0.24, depth * 0.5 + 0.32))
 
-	# Warm cream plaster walls
+	# 2. Warm stucco plaster walls
 	var w_box := BoxMesh.new()
 	w_box.size = Vector3(width, wall_h, depth)
-	add_mesh(root, w_box, wall_mat, Vector3(0, 0.65 + wall_h * 0.5, 0))
+	add_mesh(root, w_box, wall_mat, Vector3(0, 0.68 + wall_h * 0.5, 0))
 
-	# Timber corner beams
+	# 3. Tudor / Ghibli half-timber framing (corners, mid-belts, vertical mullions & diagonal braces)
 	var pillar := BoxMesh.new()
-	pillar.size = Vector3(0.28, wall_h + 0.1, 0.28)
+	pillar.size = Vector3(0.26, wall_h + 0.12, 0.26)
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
-			add_mesh(root, pillar, timber_mat, Vector3(sx * width * 0.5, 0.65 + wall_h * 0.5, sz * depth * 0.5))
+			add_mesh(root, pillar, timber_mat, Vector3(sx * width * 0.5, 0.68 + wall_h * 0.5, sz * depth * 0.5))
 
-	# Recessed wooden door (+Z)
-	var door := BoxMesh.new()
-	door.size = Vector3(1.1, 1.95, 0.14)
-	add_mesh(root, door, door_mat, Vector3(0, 0.65 + 0.98, depth * 0.5 + 0.04))
+	var belt_fb := BoxMesh.new(); belt_fb.size = Vector3(width + 0.16, 0.20, 0.18)
+	var belt_lr := BoxMesh.new(); belt_lr.size = Vector3(0.18, 0.20, depth + 0.16)
+	for by in [0.74, 0.68 + wall_h * 0.54, 0.68 + wall_h - 0.06]:
+		for sz in [-1.0, 1.0]:
+			add_mesh(root, belt_fb, timber_mat, Vector3(0, by, sz * depth * 0.5))
+		for sx in [-1.0, 1.0]:
+			add_mesh(root, belt_lr, timber_mat, Vector3(sx * width * 0.5, by, 0))
 
-	# Windows flanking door
-	var win := BoxMesh.new()
-	win.size = Vector3(0.9, 0.9, 0.14)
-	for wx in [-width * 0.3, width * 0.3]:
-		add_mesh(root, win, win_mat, Vector3(wx, 0.65 + 1.55, depth * 0.5 + 0.05), Vector3.ZERO, Vector3.ONE, false)
+	# Diagonal timber braces on front corners
+	var brace := BoxMesh.new(); brace.size = Vector3(0.14, 1.15, 0.12)
+	for sx in [-1.0, 1.0]:
+		add_mesh(root, brace, timber_mat, Vector3(sx * (width * 0.5 - 0.38), 0.68 + wall_h * 0.78, depth * 0.5 + 0.04), Vector3(0, 0, sx * 36.0))
+		add_mesh(root, brace, timber_mat, Vector3(sx * (width * 0.5 - 0.38), 0.68 + wall_h * 0.28, depth * 0.5 + 0.04), Vector3(0, 0, -sx * 36.0))
 
-	# Pitched Ghibli sloped roof (2 clean angled panels + ridge beam + gable prism)
-	var ridge_h := 2.1
-	var slope_len := sqrt(pow(depth * 0.5 + 0.55, 2.0) + pow(ridge_h, 2.0))
-	var slope_ang := rad_to_deg(atan2(ridge_h, depth * 0.5 + 0.55))
+	# 4. Recessed paneled oak door + timber frame + wrought-iron ring handle + sloped wooden porch awning
+	var d_frame := BoxMesh.new(); d_frame.size = Vector3(1.36, 2.12, 0.20)
+	add_mesh(root, d_frame, dark_wood, Vector3(0, 0.68 + 1.04, depth * 0.5 + 0.03))
+	var door := BoxMesh.new(); door.size = Vector3(1.12, 1.94, 0.12)
+	add_mesh(root, door, door_mat, Vector3(0, 0.68 + 0.97, depth * 0.5 + 0.09))
+	var knob := SphereMesh.new(); knob.radius = 0.065; knob.height = 0.13
+	add_mesh(root, knob, iron_mat, Vector3(0.36, 0.68 + 0.94, depth * 0.5 + 0.17), Vector3.ZERO, Vector3.ONE, false)
+	# Porch awning roof + twin wooden support brackets
+	var porch_roof := BoxMesh.new(); porch_roof.size = Vector3(1.95, 0.14, 1.05)
+	add_mesh(root, porch_roof, roof_mat, Vector3(0, 0.68 + 2.28, depth * 0.5 + 0.44), Vector3(20, 0, 0))
+	var bracket := BoxMesh.new(); bracket.size = Vector3(0.12, 0.72, 0.12)
+	for sx in [-0.76, 0.76]:
+		add_mesh(root, bracket, timber_mat, Vector3(sx, 0.68 + 1.96, depth * 0.5 + 0.34), Vector3(-42, 0, 0))
+
+	# 5. Multi-pane lattice windows with timber sills, open painted shutters, and blooming flower boxes!
+	var win_mesh := BoxMesh.new(); win_mesh.size = Vector3(0.92, 0.94, 0.10)
+	var sill_mesh := BoxMesh.new(); sill_mesh.size = Vector3(1.14, 0.12, 0.24)
+	var shut_mesh := BoxMesh.new(); shut_mesh.size = Vector3(0.42, 0.92, 0.07)
+	var fbox_mesh := BoxMesh.new(); fbox_mesh.size = Vector3(0.96, 0.24, 0.28)
+	var tuft_m := SphereMesh.new(); tuft_m.radius = 0.15; tuft_m.height = 0.22; tuft_m.radial_segments = 6; tuft_m.rings = 4
+	var fl_dot := SphereMesh.new(); fl_dot.radius = 0.075; fl_dot.height = 0.12
+
+	for wx in [-width * 0.31, width * 0.31]:
+		var wy := 0.68 + 1.56
+		var wz := depth * 0.5 + 0.05
+		add_mesh(root, win_mesh, win_mat, Vector3(wx, wy, wz), Vector3.ZERO, Vector3.ONE, false)
+		add_mesh(root, sill_mesh, dark_wood, Vector3(wx, wy - 0.50, wz + 0.05))
+		add_mesh(root, sill_mesh, dark_wood, Vector3(wx, wy + 0.50, wz + 0.03))
+		# Open hinged wooden shutters flanking each window
+		add_mesh(root, shut_mesh, shutter_mat, Vector3(wx - 0.64, wy, wz + 0.08), Vector3(0, 26, 0))
+		add_mesh(root, shut_mesh, shutter_mat, Vector3(wx + 0.64, wy, wz + 0.08), Vector3(0, -26, 0))
+		# Overflowing wooden flower box below sill
+		add_mesh(root, fbox_mesh, timber_mat, Vector3(wx, wy - 0.66, wz + 0.16))
+		for fi in [-0.30, 0.0, 0.30]:
+			add_mesh(root, tuft_m, flower_leaf, Vector3(wx + fi, wy - 0.48, wz + 0.20), Vector3.ZERO, Vector3.ONE, false)
+		add_mesh(root, fl_dot, flower_red, Vector3(wx - 0.22, wy - 0.40, wz + 0.26), Vector3.ZERO, Vector3.ONE, false)
+		add_mesh(root, fl_dot, flower_yel, Vector3(wx + 0.06, wy - 0.38, wz + 0.28), Vector3.ZERO, Vector3.ONE, false)
+		add_mesh(root, fl_dot, flower_red, Vector3(wx + 0.28, wy - 0.42, wz + 0.25), Vector3.ZERO, Vector3.ONE, false)
+
+	# Side-wall windows for 360° visual richness
+	for sx: float in [-1.0, 1.0]:
+		var wy := 0.68 + 1.56
+		var swx: float = sx * (width * 0.5 + 0.05)
+		add_mesh(root, win_mesh, win_mat, Vector3(swx, wy, 0.0), Vector3(0, 90, 0), Vector3.ONE, false)
+		add_mesh(root, sill_mesh, dark_wood, Vector3(swx + sx * 0.05, wy - 0.50, 0.0), Vector3(0, 90, 0))
+
+	# 6. Overhanging scalloped-shingle pitched roof + bargeboards + ridge beam + dormer + smoking chimney
+	var ridge_h := 2.35
+	var eave_over := 0.72
+	var slope_len := sqrt(pow(depth * 0.5 + eave_over, 2.0) + pow(ridge_h, 2.0))
+	var slope_ang := rad_to_deg(atan2(ridge_h, depth * 0.5 + eave_over))
+	var roof_base_y := 0.68 + wall_h
+
 	var panel := BoxMesh.new()
-	panel.size = Vector3(width + 0.9, 0.24, slope_len)
-	var roof_base_y := 0.65 + wall_h
+	panel.size = Vector3(width + 1.15, 0.22, slope_len)
 	for dir in [-1.0, 1.0]:
 		add_mesh(
 			root,
 			panel,
 			roof_mat,
-			Vector3(0, roof_base_y + ridge_h * 0.5, dir * (depth * 0.28 + 0.18)),
+			Vector3(0, roof_base_y + ridge_h * 0.48, dir * (depth * 0.25 + eave_over * 0.42)),
 			Vector3(dir * slope_ang, 0, 0)
 		)
-
-	# Gable infill triangles via 3-sided prism
+	# Gable infill triangles + decorative bargeboards
 	var gable := PrismMesh.new()
 	gable.size = Vector3(depth + 0.04, ridge_h, width - 0.04)
 	add_mesh(root, gable, wall_mat, Vector3(0, roof_base_y + ridge_h * 0.5, 0), Vector3(0, 90, 0))
 
-	# Ridge beam & stone chimney
-	var ridge := BoxMesh.new()
-	ridge.size = Vector3(width + 1.05, 0.26, 0.32)
-	add_mesh(root, ridge, timber_mat, Vector3(0, roof_base_y + ridge_h + 0.08, 0))
+	var barge := BoxMesh.new(); barge.size = Vector3(0.18, 0.28, slope_len + 0.14)
+	for sx in [-1.0, 1.0]:
+		for dir in [-1.0, 1.0]:
+			add_mesh(
+				root, barge, dark_wood,
+				Vector3(sx * (width * 0.5 + 0.52), roof_base_y + ridge_h * 0.48, dir * (depth * 0.25 + eave_over * 0.42)),
+				Vector3(dir * slope_ang, 0, 0)
+			)
 
-	var chim := BoxMesh.new()
-	chim.size = Vector3(0.82, 2.3, 0.82)
-	add_mesh(root, chim, stone_mat, Vector3(width * 0.34, roof_base_y + 1.4, -depth * 0.22))
+	var ridge := BoxMesh.new(); ridge.size = Vector3(width + 1.38, 0.28, 0.34)
+	add_mesh(root, ridge, dark_wood, Vector3(0, roof_base_y + ridge_h + 0.08, 0))
+
+	# Cute front dormer roof window
+	var dorm_box := BoxMesh.new(); dorm_box.size = Vector3(1.15, 0.92, 1.0)
+	add_mesh(root, dorm_box, wall_mat, Vector3(0, roof_base_y + 1.12, depth * 0.26))
+	var dorm_win := BoxMesh.new(); dorm_win.size = Vector3(0.68, 0.62, 0.08)
+	add_mesh(root, dorm_win, win_mat, Vector3(0, roof_base_y + 1.12, depth * 0.26 + 0.50), Vector3.ZERO, Vector3.ONE, false)
+	var dorm_roof := PrismMesh.new(); dorm_roof.size = Vector3(1.42, 0.52, 1.25)
+	add_mesh(root, dorm_roof, roof_mat, Vector3(0, roof_base_y + 1.80, depth * 0.26 + 0.08))
+
+	# Stone masonry chimney + stepped crown + gentle curling woodsmoke puffs
+	var chim_x := width * 0.34
+	var chim_z := -depth * 0.18
+	var chim := BoxMesh.new(); chim.size = Vector3(0.86, 2.55, 0.86)
+	add_mesh(root, chim, chim_stone_mat, Vector3(chim_x, roof_base_y + 1.50, chim_z))
+	var chim_cap := BoxMesh.new(); chim_cap.size = Vector3(1.06, 0.22, 1.06)
+	add_mesh(root, chim_cap, stone_mat, Vector3(chim_x, roof_base_y + 2.82, chim_z))
+	var smoke := _make_chimney_smoke()
+	smoke.position = Vector3(chim_x, roof_base_y + 3.05, chim_z)
+	root.add_child(smoke)
+
+	# 7. Unique thematic exterior details per cottage variant!
+	if variant == "smith":
+		# Outdoor stone forge hearth, iron anvil on stump, wooden barrels & weapon rack!
+		var forge := BoxMesh.new(); forge.size = Vector3(1.35, 1.05, 1.05)
+		add_mesh(root, forge, chim_stone_mat, Vector3(-width * 0.5 - 0.85, 0.52, 0.85))
+		var coal_mat := StandardMaterial3D.new()
+		coal_mat.albedo_color = Color("#ff7324")
+		coal_mat.emission_enabled = true
+		coal_mat.emission = Color("#ff5514")
+		coal_mat.emission_energy_multiplier = 2.0
+		var coals := BoxMesh.new(); coals.size = Vector3(0.86, 0.14, 0.68)
+		add_mesh(root, coals, coal_mat, Vector3(-width * 0.5 - 0.85, 1.08, 0.85), Vector3.ZERO, Vector3.ONE, false)
+		# Stump + sculpted iron anvil
+		var stump := CylinderMesh.new(); stump.top_radius = 0.28; stump.bottom_radius = 0.32; stump.height = 0.62; stump.radial_segments = 8
+		add_mesh(root, stump, timber_mat, Vector3(-width * 0.5 - 0.85, 0.31, 2.15))
+		var anvil_base := BoxMesh.new(); anvil_base.size = Vector3(0.32, 0.16, 0.24)
+		add_mesh(root, anvil_base, iron_mat, Vector3(-width * 0.5 - 0.85, 0.70, 2.15))
+		var anvil_top := BoxMesh.new(); anvil_top.size = Vector3(0.64, 0.18, 0.28)
+		add_mesh(root, anvil_top, iron_mat, Vector3(-width * 0.5 - 0.85, 0.86, 2.15))
+		# Oak barrels by right corner
+		_add_oak_barrel(root, Vector3(width * 0.5 + 0.55, 0.0, depth * 0.35), timber_mat, iron_mat)
+		_add_oak_barrel(root, Vector3(width * 0.5 + 0.62, 0.0, depth * 0.35 - 0.86), timber_mat, iron_mat)
+	elif variant == "inn":
+		# Warm striped cloth awning + outdoor wooden table & stools + barrel
+		var stripe_red := make_cel_mat(Color("#c44a3f"), 0.18)
+		var stripe_crm := make_cel_mat(Color("#f4ebd0"), 0.18)
+		for si in 6:
+			var sl := BoxMesh.new(); sl.size = Vector3(0.46, 0.08, 1.25)
+			add_mesh(root, sl, stripe_red if si % 2 == 0 else stripe_crm, Vector3(-1.15 + float(si) * 0.46, 0.68 + 2.25, depth * 0.5 + 0.62), Vector3(24, 0, 0))
+		# Outdoor tavern wooden table & twin stools
+		var tbl_top := CylinderMesh.new(); tbl_top.top_radius = 0.65; tbl_top.bottom_radius = 0.65; tbl_top.height = 0.10; tbl_top.radial_segments = 10
+		var tbl_leg := CylinderMesh.new(); tbl_leg.top_radius = 0.12; tbl_leg.bottom_radius = 0.22; tbl_leg.height = 0.72; tbl_leg.radial_segments = 8
+		add_mesh(root, tbl_top, timber_mat, Vector3(-width * 0.32, 0.76, depth * 0.5 + 1.55))
+		add_mesh(root, tbl_leg, dark_wood, Vector3(-width * 0.32, 0.36, depth * 0.5 + 1.55))
+		var stool := CylinderMesh.new(); stool.top_radius = 0.22; stool.bottom_radius = 0.24; stool.height = 0.44; stool.radial_segments = 8
+		add_mesh(root, stool, dark_wood, Vector3(-width * 0.32 - 0.82, 0.22, depth * 0.5 + 1.55))
+		add_mesh(root, stool, dark_wood, Vector3(-width * 0.32 + 0.82, 0.22, depth * 0.5 + 1.55))
+	elif variant == "hall":
+		# Town Hall crest banners flanking outer timber pillars + wooden garden bench
+		var ban_pole := CylinderMesh.new(); ban_pole.top_radius = 0.04; ban_pole.bottom_radius = 0.04; ban_pole.height = 0.72
+		var ban_mat := make_cel_mat(Color("#b83c35"), 0.2)
+		var gold_m := make_cel_mat(Color("#ecc752"), 0.3)
+		for sx: float in [-width * 0.44, width * 0.44]:
+			add_mesh(root, ban_pole, dark_wood, Vector3(sx, 0.68 + 2.52, depth * 0.5 + 0.24), Vector3(0, 0, 90))
+			var cloth := BoxMesh.new(); cloth.size = Vector3(0.48, 1.15, 0.05)
+			add_mesh(root, cloth, ban_mat, Vector3(sx, 0.68 + 1.92, depth * 0.5 + 0.26))
+			var emblem := SphereMesh.new(); emblem.radius = 0.11; emblem.height = 0.15
+			add_mesh(root, emblem, gold_m, Vector3(sx, 0.68 + 2.02, depth * 0.5 + 0.30), Vector3.ZERO, Vector3.ONE, false)
+		_add_wood_bench(root, Vector3(width * 0.32, 0.0, depth * 0.5 + 0.95), 0.0, timber_mat, dark_wood)
+	else:
+		# Baker/Miller cottage: firewood rack + oak barrel
+		_add_oak_barrel(root, Vector3(-width * 0.5 - 0.52, 0.0, 0.5), timber_mat, iron_mat)
+		var stack := BoxMesh.new(); stack.size = Vector3(0.62, 0.68, 1.35)
+		add_mesh(root, stack, timber_mat, Vector3(width * 0.5 + 0.38, 0.34, 0.0))
 
 	# Solid building collider (Layer 4)
 	var body := StaticBody3D.new()
@@ -452,54 +608,206 @@ static func create_town_house(
 	body.collision_mask = 0
 	var col := CollisionShape3D.new()
 	var box_sh := BoxShape3D.new()
-	box_sh.size = Vector3(width + 0.4, 4.5, depth + 0.4)
+	box_sh.size = Vector3(width + 0.5, 4.8, depth + 0.6)
 	col.shape = box_sh
-	col.position.y = 2.25
+	col.position.y = 2.4
 	body.add_child(col)
 	root.add_child(body)
 
 	return {"root": root, "window_mat": win_mat}
 
 
+static func _make_chimney_smoke() -> GPUParticles3D:
+	var gp := GPUParticles3D.new()
+	gp.amount = 14
+	gp.lifetime = 3.8
+	gp.visibility_aabb = AABB(Vector3(-4, -1, -4), Vector3(8, 10, 8))
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0.35, 1.0, 0.2)
+	pm.spread = 16.0
+	pm.gravity = Vector3(0.15, 0.25, 0.08)
+	pm.initial_velocity_min = 0.6
+	pm.initial_velocity_max = 1.15
+	pm.scale_min = 0.28
+	pm.scale_max = 0.72
+	gp.process_material = pm
+	var sph := SphereMesh.new(); sph.radius = 0.42; sph.height = 0.76; sph.radial_segments = 6; sph.rings = 4
+	var smat := StandardMaterial3D.new()
+	smat.albedo_color = Color(0.95, 0.94, 0.90, 0.42)
+	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sph.material = smat
+	gp.draw_pass_1 = sph
+	return gp
+
+
+static func _add_oak_barrel(parent: Node3D, pos: Vector3, wood_mat: Material, iron_mat: Material) -> void:
+	var b := CylinderMesh.new(); b.top_radius = 0.30; b.bottom_radius = 0.30; b.height = 0.78; b.radial_segments = 10
+	add_mesh(parent, b, wood_mat, pos + Vector3(0, 0.39, 0))
+	var hoop := CylinderMesh.new(); hoop.top_radius = 0.315; hoop.bottom_radius = 0.315; hoop.height = 0.06; hoop.radial_segments = 10
+	add_mesh(parent, hoop, iron_mat, pos + Vector3(0, 0.20, 0))
+	add_mesh(parent, hoop, iron_mat, pos + Vector3(0, 0.58, 0))
+
+
+static func _add_wood_bench(parent: Node3D, pos: Vector3, yaw_deg: float, plank_mat: Material, leg_mat: Material) -> void:
+	var bn := Node3D.new()
+	bn.position = pos
+	bn.rotation_degrees.y = yaw_deg
+	var seat := BoxMesh.new(); seat.size = Vector3(1.65, 0.10, 0.48)
+	add_mesh(bn, seat, plank_mat, Vector3(0, 0.44, 0))
+	var leg := BoxMesh.new(); leg.size = Vector3(0.14, 0.42, 0.42)
+	add_mesh(bn, leg, leg_mat, Vector3(-0.62, 0.21, 0))
+	add_mesh(bn, leg, leg_mat, Vector3(0.62, 0.21, 0))
+	parent.add_child(bn)
+
+
+static func create_village_well() -> Node3D:
+	var root := Node3D.new()
+	var stone_mat := make_arch_mat(PainterlyTextures.get_stone_masonry_texture(), Color("#aba89e"), Vector2(3.0, 1.2), 0.12)
+	var timber_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#6a462c"), Vector2(1.2, 1.2), 0.10)
+	var roof_mat := make_arch_mat(PainterlyTextures.get_roof_shingle_texture(), Color("#54789c"), Vector2(2.0, 1.6), 0.14)
+	var water_mat := StandardMaterial3D.new()
+	water_mat.albedo_color = Color("#58cde0")
+	water_mat.emission_enabled = true
+	water_mat.emission = Color("#2f9db5")
+	water_mat.emission_energy_multiplier = 0.45
+	water_mat.roughness = 0.25
+	var iron_mat := make_cel_mat(Color("#3b414a"), 0.25)
+
+	root.add_child(make_drop_shadow(1.55, 1.35))
+	# Circular fieldstone well wall + rim cap + sparkling spring water inside
+	var wall := CylinderMesh.new(); wall.top_radius = 1.05; wall.bottom_radius = 1.15; wall.height = 0.92; wall.radial_segments = 14
+	add_mesh(root, wall, stone_mat, Vector3(0, 0.46, 0))
+	var rim := TorusMesh.new(); rim.inner_radius = 0.86; rim.outer_radius = 1.14; rim.rings = 16; rim.ring_segments = 6
+	add_mesh(root, rim, stone_mat, Vector3(0, 0.94, 0))
+	var water := CylinderMesh.new(); water.top_radius = 0.87; water.bottom_radius = 0.87; water.height = 0.10; water.radial_segments = 14
+	add_mesh(root, water, water_mat, Vector3(0, 0.84, 0), Vector3.ZERO, Vector3.ONE, false)
+
+	# Timber posts + wooden crank roller + taut rope + hanging wooden bucket + pitched shingle roof
+	var post := BoxMesh.new(); post.size = Vector3(0.16, 1.75, 0.16)
+	add_mesh(root, post, timber_mat, Vector3(-0.92, 1.68, 0))
+	add_mesh(root, post, timber_mat, Vector3(0.92, 1.68, 0))
+	var roller := CylinderMesh.new(); roller.top_radius = 0.09; roller.bottom_radius = 0.09; roller.height = 1.85; roller.radial_segments = 8
+	add_mesh(root, roller, timber_mat, Vector3(0, 1.76, 0), Vector3(0, 0, 90))
+	var rope := CylinderMesh.new(); rope.top_radius = 0.018; rope.bottom_radius = 0.018; rope.height = 0.65; rope.radial_segments = 6
+	add_mesh(root, rope, make_cel_mat(Color("#d4bc88"), 0.12), Vector3(0, 1.44, 0.02), Vector3.ZERO, Vector3.ONE, false)
+	var bucket := CylinderMesh.new(); bucket.top_radius = 0.22; bucket.bottom_radius = 0.17; bucket.height = 0.28; bucket.radial_segments = 10
+	add_mesh(root, bucket, timber_mat, Vector3(0, 1.16, 0.02))
+	var b_hoop := CylinderMesh.new(); b_hoop.top_radius = 0.225; b_hoop.bottom_radius = 0.225; b_hoop.height = 0.04; b_hoop.radial_segments = 10
+	add_mesh(root, b_hoop, iron_mat, Vector3(0, 1.24, 0.02))
+	var crank := BoxMesh.new(); crank.size = Vector3(0.14, 0.34, 0.08)
+	add_mesh(root, crank, iron_mat, Vector3(1.06, 1.66, 0))
+	var roof := PrismMesh.new(); roof.size = Vector3(1.65, 0.78, 2.45)
+	add_mesh(root, roof, roof_mat, Vector3(0, 2.86, 0), Vector3(0, 90, 0))
+
+	# Solid collider (Layer 4)
+	var body := StaticBody3D.new()
+	body.collision_layer = 1 << 3
+	body.collision_mask = 0
+	var col := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new(); cyl.radius = 1.15; cyl.height = 2.4
+	col.shape = cyl; col.position.y = 1.2
+	body.add_child(col)
+	root.add_child(body)
+	return root
+
+
+static func create_street_lantern() -> Dictionary:
+	var root := Node3D.new()
+	var iron_mat := make_cel_mat(Color("#363d44"), 0.26, 0.42)
+	var bulb_mat := StandardMaterial3D.new()
+	bulb_mat.albedo_color = Color("#fff2b8")
+	bulb_mat.emission_enabled = true
+	bulb_mat.emission = Color("#ffba4d")
+	bulb_mat.emission_energy_multiplier = 1.6
+
+	root.add_child(make_drop_shadow(0.45, 0.38))
+	var base := CylinderMesh.new(); base.top_radius = 0.14; base.bottom_radius = 0.22; base.height = 0.42; base.radial_segments = 8
+	add_mesh(root, base, iron_mat, Vector3(0, 0.21, 0))
+	var post := CylinderMesh.new(); post.top_radius = 0.06; post.bottom_radius = 0.085; post.height = 2.65; post.radial_segments = 8
+	add_mesh(root, post, iron_mat, Vector3(0, 1.55, 0))
+	# Curved top bracket arm + wrought-iron hanging lantern cage
+	var arm := BoxMesh.new(); arm.size = Vector3(0.08, 0.08, 0.62)
+	add_mesh(root, arm, iron_mat, Vector3(0, 2.86, 0.28))
+	var brace := BoxMesh.new(); brace.size = Vector3(0.06, 0.48, 0.06)
+	add_mesh(root, brace, iron_mat, Vector3(0, 2.66, 0.16), Vector3(-42, 0, 0))
+	var cap := CylinderMesh.new(); cap.top_radius = 0.04; cap.bottom_radius = 0.24; cap.height = 0.18; cap.radial_segments = 6
+	add_mesh(root, cap, iron_mat, Vector3(0, 2.70, 0.52))
+	var bulb := CylinderMesh.new(); bulb.top_radius = 0.16; bulb.bottom_radius = 0.12; bulb.height = 0.30; bulb.radial_segments = 6
+	add_mesh(root, bulb, bulb_mat, Vector3(0, 2.48, 0.52), Vector3.ZERO, Vector3.ONE, false)
+	var foot := CylinderMesh.new(); foot.top_radius = 0.14; foot.bottom_radius = 0.06; foot.height = 0.10; foot.radial_segments = 6
+	add_mesh(root, foot, iron_mat, Vector3(0, 2.30, 0.52))
+
+	var light := OmniLight3D.new()
+	light.light_color = Color("#ffbc66")
+	light.light_energy = 0.6
+	light.omni_range = 10.0
+	light.position = Vector3(0, 2.45, 0.52)
+	root.add_child(light)
+
+	return {"root": root, "light": light}
+
+
 static func create_campfire() -> Dictionary:
 	var root := Node3D.new()
-	var stone_mat := make_cel_mat(Color("#7f858d"), 0.1)
-	var log_mat := make_cel_mat(Color("#5c3d24"), 0.1)
+	var stone_mat := make_arch_mat(PainterlyTextures.get_stone_masonry_texture(), Color("#8d918b"), Vector2(1.0, 1.0), 0.12)
+	var log_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#5c3d24"), Vector2(1.0, 1.0), 0.10)
+	var iron_mat := make_cel_mat(Color("#2f353d"), 0.25, 0.45)
 
-	for i in 8:
-		var a := float(i) * TAU / 8.0
+	# Ring of rounded hearth boulders + glowing ember bed
+	for i in 10:
+		var a := float(i) * TAU / 10.0
 		var st := SphereMesh.new()
-		st.radius = 0.24
+		st.radius = 0.22 + float(i % 2) * 0.05
 		st.height = 0.34
-		st.radial_segments = 6
-		st.rings = 3
-		add_mesh(root, st, stone_mat, Vector3(cos(a) * 0.72, 0.12, sin(a) * 0.72))
+		st.radial_segments = 7
+		st.rings = 4
+		add_mesh(root, st, stone_mat, Vector3(cos(a) * 0.82, 0.12, sin(a) * 0.82))
+
+	var ember_mat := StandardMaterial3D.new()
+	ember_mat.albedo_color = Color("#ff5b1c")
+	ember_mat.emission_enabled = true
+	ember_mat.emission = Color("#ff4714")
+	ember_mat.emission_energy_multiplier = 1.8
+	var bed := CylinderMesh.new(); bed.top_radius = 0.62; bed.bottom_radius = 0.68; bed.height = 0.08; bed.radial_segments = 10
+	add_mesh(root, bed, ember_mat, Vector3(0, 0.05, 0), Vector3.ZERO, Vector3.ONE, false)
 
 	var log_m := CylinderMesh.new()
-	log_m.top_radius = 0.1
-	log_m.bottom_radius = 0.11
-	log_m.height = 1.15
-	log_m.radial_segments = 6
+	log_m.top_radius = 0.095; log_m.bottom_radius = 0.11; log_m.height = 1.15; log_m.radial_segments = 7
 	add_mesh(root, log_m, log_mat, Vector3(0, 0.16, 0), Vector3(0, 20, 82))
 	add_mesh(root, log_m, log_mat, Vector3(0, 0.18, 0), Vector3(0, 110, 82))
+	add_mesh(root, log_m, log_mat, Vector3(0, 0.20, 0), Vector3(0, 65, 76))
+
+	# Wrought-iron tripod & hanging camp stew cauldron!
+	var pole := CylinderMesh.new(); pole.top_radius = 0.03; pole.bottom_radius = 0.035; pole.height = 2.05; pole.radial_segments = 6
+	for ti in 3:
+		var ta := float(ti) * TAU / 3.0 + 0.4
+		add_mesh(root, pole, iron_mat, Vector3(cos(ta) * 0.56, 0.90, sin(ta) * 0.56), Vector3(-sin(ta) * 24.0, 0.0, cos(ta) * 24.0))
+	var pot := SphereMesh.new(); pot.radius = 0.34; pot.height = 0.56; pot.radial_segments = 10; pot.rings = 6
+	add_mesh(root, pot, iron_mat, Vector3(0, 0.92, 0))
+	var stew_mat := make_cel_mat(Color("#e89a48"), 0.22)
+	var stew := CylinderMesh.new(); stew.top_radius = 0.26; stew.bottom_radius = 0.26; stew.height = 0.06; stew.radial_segments = 10
+	add_mesh(root, stew, stew_mat, Vector3(0, 1.16, 0), Vector3.ZERO, Vector3.ONE, false)
+
+	# Curved wooden sitting logs flanking the campfire
+	var seat_log := CylinderMesh.new(); seat_log.top_radius = 0.22; seat_log.bottom_radius = 0.24; seat_log.height = 1.65; seat_log.radial_segments = 8
+	add_mesh(root, seat_log, log_mat, Vector3(-1.85, 0.22, 0.45), Vector3(90, 22, 0))
+	add_mesh(root, seat_log, log_mat, Vector3(0.45, 0.22, 1.95), Vector3(90, -76, 0))
 
 	var flame_mat := StandardMaterial3D.new()
-	flame_mat.albedo_color = Color("#ffae3b")
+	flame_mat.albedo_color = Color("#ffba47")
 	flame_mat.emission_enabled = true
 	flame_mat.emission = Color("#ff7c24")
-	flame_mat.emission_energy_multiplier = 2.4
+	flame_mat.emission_energy_multiplier = 2.2
 	var cone := CylinderMesh.new()
-	cone.top_radius = 0.02
-	cone.bottom_radius = 0.38
-	cone.height = 0.95
-	cone.radial_segments = 6
-	var flame := add_mesh(root, cone, flame_mat, Vector3(0, 0.58, 0), Vector3.ZERO, Vector3.ONE, false)
+	cone.top_radius = 0.02; cone.bottom_radius = 0.36; cone.height = 0.78; cone.radial_segments = 7
+	var flame := add_mesh(root, cone, flame_mat, Vector3(0, 0.44, 0), Vector3.ZERO, Vector3.ONE, false)
 
 	var light := OmniLight3D.new()
 	light.light_color = Color("#ffae52")
-	light.light_energy = 2.4
-	light.omni_range = 12.0
-	light.position = Vector3(0, 1.35, 0)
+	light.light_energy = 1.5
+	light.omni_range = 11.5
+	light.position = Vector3(0, 1.25, 0)
 	root.add_child(light)
 
 	return {"root": root, "flame": flame, "light": light}
@@ -507,119 +815,266 @@ static func create_campfire() -> Dictionary:
 
 static func create_notice_board() -> Node3D:
 	var root := Node3D.new()
-	var wood_mat := make_cel_mat(Color("#6b492e"), 0.15)
-	var plank_mat := make_cel_mat(Color("#9e7248"), 0.15)
-	var paper_mat := make_cel_mat(Color("#f6ebcd"), 0.1)
-	var roof_mat := make_cel_mat(Color("#b5553b"), 0.18)
+	var wood_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#634128"), Vector2(1.2, 1.5), 0.12)
+	var plank_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#9e7147"), Vector2(1.6, 1.2), 0.12)
+	var paper_a := make_cel_mat(Color("#f6ebcd"), 0.10)
+	var paper_b := make_cel_mat(Color("#f0d8b4"), 0.10)
+	var seal_mat := make_cel_mat(Color("#cf4138"), 0.22)
+	var roof_mat := make_arch_mat(PainterlyTextures.get_roof_shingle_texture(), Color("#b8533b"), Vector2(2.2, 1.2), 0.14)
+	var iron_mat := make_cel_mat(Color("#363d44"), 0.25)
 
-	root.add_child(make_drop_shadow(1.3, 0.7))
-	var post := BoxMesh.new()
-	post.size = Vector3(0.2, 2.3, 0.2)
-	add_mesh(root, post, wood_mat, Vector3(-1.05, 1.15, 0))
-	add_mesh(root, post, wood_mat, Vector3(1.05, 1.15, 0))
+	root.add_child(make_drop_shadow(1.55, 0.85))
+	# Stone footings + sturdy timber posts with angled base struts
+	var foot := BoxMesh.new(); foot.size = Vector3(0.36, 0.28, 0.36)
+	var post := BoxMesh.new(); post.size = Vector3(0.20, 2.45, 0.20)
+	var strut := BoxMesh.new(); strut.size = Vector3(0.12, 0.65, 0.12)
+	for sx in [-1.15, 1.15]:
+		add_mesh(root, foot, make_cel_mat(Color("#8c8c84"), 0.1), Vector3(sx, 0.14, 0))
+		add_mesh(root, post, wood_mat, Vector3(sx, 1.32, 0))
+		add_mesh(root, strut, wood_mat, Vector3(sx, 0.42, 0.24), Vector3(-36, 0, 0))
+		add_mesh(root, strut, wood_mat, Vector3(sx, 0.42, -0.24), Vector3(36, 0, 0))
 
-	var board := BoxMesh.new()
-	board.size = Vector3(2.1, 1.35, 0.14)
-	add_mesh(root, board, plank_mat, Vector3(0, 1.48, 0))
+	# Framed plank board
+	var frame_tb := BoxMesh.new(); frame_tb.size = Vector3(2.38, 0.16, 0.22)
+	add_mesh(root, frame_tb, wood_mat, Vector3(0, 2.24, 0))
+	add_mesh(root, frame_tb, wood_mat, Vector3(0, 0.84, 0))
+	var board := BoxMesh.new(); board.size = Vector3(2.18, 1.32, 0.12)
+	add_mesh(root, board, plank_mat, Vector3(0, 1.54, 0))
 
-	# Pinned parchment commission posters
-	var note := BoxMesh.new()
-	note.size = Vector3(0.48, 0.58, 0.04)
-	add_mesh(root, note, paper_mat, Vector3(-0.56, 1.56, 0.09), Vector3(0, 0, 5), Vector3.ONE, false)
-	add_mesh(root, note, paper_mat, Vector3(0.05, 1.44, 0.09), Vector3(0, 0, -4), Vector3.ONE, false)
-	add_mesh(root, note, paper_mat, Vector3(0.62, 1.60, 0.09), Vector3(0, 0, 3), Vector3.ONE, false)
+	# 4 Varied pinned parchment commission notices with red wax seals
+	var specs := [
+		[Vector3(-0.68, 1.66, 0.08), Vector3(0.46, 0.56, 0.03), 5.0, paper_a],
+		[Vector3(-0.10, 1.48, 0.08), Vector3(0.50, 0.60, 0.03), -4.0, paper_b],
+		[Vector3(0.46, 1.70, 0.08), Vector3(0.44, 0.50, 0.03), 3.0, paper_a],
+		[Vector3(0.76, 1.24, 0.08), Vector3(0.38, 0.44, 0.03), -6.0, paper_b]
+	]
+	var seal := SphereMesh.new(); seal.radius = 0.045; seal.height = 0.09
+	for sp in specs:
+		var nm := BoxMesh.new(); nm.size = sp[1] as Vector3
+		var np := sp[0] as Vector3
+		add_mesh(root, nm, sp[3] as Material, np, Vector3(0, 0, float(sp[2])), Vector3.ONE, false)
+		add_mesh(root, seal, seal_mat, np + Vector3(0, (sp[1] as Vector3).y * 0.36, 0.025), Vector3.ZERO, Vector3.ONE, false)
 
-	var cap := PrismMesh.new()
-	cap.size = Vector3(1.0, 0.45, 2.6)
-	add_mesh(root, cap, roof_mat, Vector3(0, 2.42, 0), Vector3(0, 90, 0))
+	# Shingled overhanging pitched roof + side hanging lantern
+	var cap := PrismMesh.new(); cap.size = Vector3(1.18, 0.56, 2.82)
+	add_mesh(root, cap, roof_mat, Vector3(0, 2.66, 0), Vector3(0, 90, 0))
+	var ridge := BoxMesh.new(); ridge.size = Vector3(2.92, 0.12, 0.16)
+	add_mesh(root, ridge, wood_mat, Vector3(0, 2.95, 0))
+	var hook := BoxMesh.new(); hook.size = Vector3(0.38, 0.07, 0.07)
+	add_mesh(root, hook, iron_mat, Vector3(1.36, 2.34, 0.0))
+	var l_bulb := StandardMaterial3D.new()
+	l_bulb.albedo_color = Color("#ffebb0"); l_bulb.emission_enabled = true; l_bulb.emission = Color("#ffb647"); l_bulb.emission_energy_multiplier = 1.8
+	var lan := CylinderMesh.new(); lan.top_radius = 0.11; lan.bottom_radius = 0.09; lan.height = 0.24; lan.radial_segments = 6
+	add_mesh(root, lan, l_bulb, Vector3(1.50, 2.16, 0.0), Vector3.ZERO, Vector3.ONE, false)
 
 	return root
 
 
 static func create_signpost() -> Node3D:
 	var root := Node3D.new()
-	var wood_mat := make_cel_mat(Color("#734f30"), 0.12)
-	var board_mat := make_cel_mat(Color("#c49a68"), 0.14)
+	var wood_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#734f30"), Vector2(1.0, 1.5), 0.12)
+	var board_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#c89e6c"), Vector2(1.4, 0.8), 0.14)
 	root.add_child(make_drop_shadow(0.55, 0.45))
 
 	var post := CylinderMesh.new()
-	post.top_radius = 0.09
-	post.bottom_radius = 0.12
-	post.height = 1.85
-	post.radial_segments = 6
-	add_mesh(root, post, wood_mat, Vector3(0, 0.92, 0))
+	post.top_radius = 0.085; post.bottom_radius = 0.115; post.height = 1.92; post.radial_segments = 8
+	add_mesh(root, post, wood_mat, Vector3(0, 0.96, 0))
 
 	var sign_b := BoxMesh.new()
-	sign_b.size = Vector3(1.25, 0.34, 0.1)
-	add_mesh(root, sign_b, board_mat, Vector3(0.28, 1.52, 0), Vector3(0, 38, 0))
+	sign_b.size = Vector3(1.25, 0.34, 0.09)
+	add_mesh(root, sign_b, board_mat, Vector3(0.28, 1.56, 0), Vector3(0, 38, 0))
+	var sign_tip := PrismMesh.new()
+	sign_tip.size = Vector3(0.34, 0.24, 0.09)
+	add_mesh(root, sign_tip, board_mat, Vector3(0.84, 1.56, -0.44), Vector3(0, 38, -90))
 
 	return root
 
 
-static func create_npc_mesh(tunic_col: Color, hair_col: Color, hat_col: Color) -> Node3D:
+static func create_npc_rig(role: String) -> Dictionary:
+	## Sculpted, articulated 3D Ghibli villager rig with unique costume, hairstyle,
+	## face expression, handheld prop, and animatable head/torso/arm joints!
 	var root := Node3D.new()
-	root.add_child(make_drop_shadow(0.52, 0.42))
+	root.add_child(make_drop_shadow(0.56, 0.46))
 
-	var skin_mat := make_cel_mat(Color("#f4cfa9"), 0.18)
-	var face_mat := make_textured_cel_mat(get_hero_face_texture())
-	var tunic_mat := make_cel_mat(tunic_col, 0.22)
-	var hair_mat := make_cel_mat(hair_col, 0.18)
-	var hat_mat := make_cel_mat(hat_col, 0.22)
-	var boot_mat := make_cel_mat(Color("#5a3b26"), 0.12)
+	var skin_col := Color("#eab990") if role == "smith" else Color("#f4cfb0")
+	var skin_mat := make_cel_mat(skin_col, 0.16)
+	var face_mat := make_textured_cel_mat(PainterlyTextures.get_npc_face_texture(role))
+	var cream_mat := make_cel_mat(Color("#f4ebd4"), 0.18)
+	var boot_mat := make_cel_mat(Color("#543622"), 0.14)
+	var leather_mat := make_cel_mat(Color("#5c3a22"), 0.15)
+	var gold_mat := make_cel_mat(Color("#ebc452"), 0.35, 0.35)
+	var iron_mat := make_cel_mat(Color("#565e6b"), 0.32, 0.35)
 
-	# Boots + robe/tunic body
-	var boot := BoxMesh.new()
-	boot.size = Vector3(0.2, 0.22, 0.28)
-	add_mesh(root, boot, boot_mat, Vector3(-0.15, 0.11, 0.03))
-	add_mesh(root, boot, boot_mat, Vector3(0.15, 0.11, 0.03))
+	var body_scale := Vector3(1.12, 1.04, 1.12) if role == "smith" else Vector3.ONE
+	var visual := Node3D.new()
+	visual.scale = body_scale
+	root.add_child(visual)
 
-	var torso := CylinderMesh.new()
-	torso.top_radius = 0.24
-	torso.bottom_radius = 0.34
-	torso.height = 0.78
-	torso.radial_segments = 8
-	add_mesh(root, torso, tunic_mat, Vector3(0, 0.62, 0))
+	# Smooth rounded legs & boots
+	var leg_mat := make_cel_mat(Color("#43423c"), 0.12)
+	for lx in [-0.14, 0.14]:
+		var thigh := CapsuleMesh.new(); thigh.radius = 0.088; thigh.height = 0.32; thigh.radial_segments = 10; thigh.rings = 4
+		add_mesh(visual, thigh, leg_mat, Vector3(lx, 0.30, 0))
+		var boot := CapsuleMesh.new(); boot.radius = 0.095; boot.height = 0.24; boot.radial_segments = 10; boot.rings = 4
+		add_mesh(visual, boot, boot_mat, Vector3(lx, 0.11, 0.03), Vector3(82, 0, 0))
 
-	# Arms
-	var arm := CylinderMesh.new()
-	arm.top_radius = 0.08
-	arm.bottom_radius = 0.09
-	arm.height = 0.45
-	arm.radial_segments = 6
-	add_mesh(root, arm, tunic_mat, Vector3(-0.32, 0.74, 0), Vector3(0, 0, 14))
-	add_mesh(root, arm, tunic_mat, Vector3(0.32, 0.74, 0), Vector3(0, 0, -14))
+	# Articulated Torso
+	var torso := Node3D.new()
+	torso.position.y = 0.48
+	visual.add_child(torso)
 
-	# Head with crisp front face
-	var head := SphereMesh.new()
-	head.radius = 0.27
-	head.height = 0.52
-	head.radial_segments = 10
-	head.rings = 6
-	add_mesh(root, head, skin_mat, Vector3(0, 1.24, 0))
+	var tunic_mat: ShaderMaterial
+	var accent_mat: ShaderMaterial
+	var hair_mat: ShaderMaterial
+	var hat_mat: ShaderMaterial
+	if role == "mayor":
+		tunic_mat = make_cel_mat(Color("#3e7c6d"), 0.22)
+		accent_mat = make_cel_mat(Color("#a8433b"), 0.22)
+		hair_mat = make_cel_mat(Color("#6a4228"), 0.18)
+		hat_mat = make_cel_mat(Color("#e8c36c"), 0.22)
+	elif role == "smith":
+		tunic_mat = make_cel_mat(Color("#e8dec6"), 0.16)
+		accent_mat = make_cel_mat(Color("#6e4328"), 0.16)
+		hair_mat = make_cel_mat(Color("#3b2d27"), 0.16)
+		hat_mat = make_cel_mat(Color("#546070"), 0.20)
+	else:
+		# Innkeeper Mira: rose-terracotta cottage dress + crisp white apron
+		tunic_mat = make_cel_mat(Color("#c45c6c"), 0.22)
+		accent_mat = make_cel_mat(Color("#f7f1e3"), 0.18)
+		hair_mat = make_cel_mat(Color("#8c4828"), 0.20)
+		hat_mat = make_cel_mat(Color("#f0d8a8"), 0.20)
 
-	var face_q := QuadMesh.new()
-	face_q.size = Vector2(0.34, 0.34)
-	add_mesh(root, face_q, face_mat, Vector3(0, 1.24, 0.255), Vector3.ZERO, Vector3.ONE, false)
+	# Skirt / coat lower flare + smooth capsule upper torso
+	var skirt := CylinderMesh.new()
+	skirt.top_radius = 0.23
+	skirt.bottom_radius = 0.38 if role == "inn" else 0.31
+	skirt.height = 0.36 if role == "inn" else 0.24
+	skirt.radial_segments = 14
+	add_mesh(torso, skirt, tunic_mat, Vector3(0, 0.08 if role != "inn" else 0.02, 0))
 
-	# Hair + hat
-	var hair := SphereMesh.new()
-	hair.radius = 0.29
-	hair.height = 0.42
-	hair.radial_segments = 8
-	hair.rings = 4
-	add_mesh(root, hair, hair_mat, Vector3(0, 1.32, -0.05))
+	var chest := CapsuleMesh.new(); chest.radius = 0.23; chest.height = 0.56; chest.radial_segments = 14; chest.rings = 6
+	add_mesh(torso, chest, tunic_mat, Vector3(0, 0.38, 0), Vector3.ZERO, Vector3(1.06, 1.0, 0.90))
 
-	var brim := CylinderMesh.new()
-	brim.top_radius = 0.24
-	brim.bottom_radius = 0.44
-	brim.height = 0.08
-	brim.radial_segments = 8
-	add_mesh(root, brim, hat_mat, Vector3(0, 1.48, 0))
-	var crown := CylinderMesh.new()
-	crown.top_radius = 0.16
-	crown.bottom_radius = 0.25
-	crown.height = 0.24
-	crown.radial_segments = 8
-	add_mesh(root, crown, hat_mat, Vector3(0, 1.62, 0))
+	# Distinct costume layers per NPC!
+	if role == "mayor":
+		# Tailored burgundy capelet + cream jabot + gold waist chain
+		var cape := CylinderMesh.new(); cape.top_radius = 0.20; cape.bottom_radius = 0.34; cape.height = 0.26; cape.radial_segments = 14
+		add_mesh(torso, cape, accent_mat, Vector3(0, 0.52, -0.02))
+		var jabot := CapsuleMesh.new(); jabot.radius = 0.075; jabot.height = 0.22; jabot.radial_segments = 8
+		add_mesh(torso, jabot, cream_mat, Vector3(0, 0.48, 0.21))
+		var belt := CylinderMesh.new(); belt.top_radius = 0.255; belt.bottom_radius = 0.265; belt.height = 0.08; belt.radial_segments = 12
+		add_mesh(torso, belt, leather_mat, Vector3(0, 0.20, 0))
+		var buckle := SphereMesh.new(); buckle.radius = 0.06; buckle.height = 0.10
+		add_mesh(torso, buckle, gold_mat, Vector3(0, 0.20, 0.25))
+	elif role == "smith":
+		# Heavy brown leather blacksmith apron + brass studs + tool belt!
+		var apron := BoxMesh.new(); apron.size = Vector3(0.36, 0.62, 0.12)
+		add_mesh(torso, apron, accent_mat, Vector3(0, 0.24, 0.18))
+		var strap := BoxMesh.new(); strap.size = Vector3(0.08, 0.26, 0.42)
+		add_mesh(torso, strap, leather_mat, Vector3(-0.14, 0.54, 0.0))
+		add_mesh(torso, strap, leather_mat, Vector3(0.14, 0.54, 0.0))
+		var belt := CylinderMesh.new(); belt.top_radius = 0.265; belt.bottom_radius = 0.275; belt.height = 0.10; belt.radial_segments = 12
+		add_mesh(torso, belt, leather_mat, Vector3(0, 0.22, 0))
+		var buckle := BoxMesh.new(); buckle.size = Vector3(0.12, 0.11, 0.06)
+		add_mesh(torso, buckle, gold_mat, Vector3(0, 0.22, 0.27))
+	else:
+		# Cozy knitted shawl + crisp white ruffled front apron + ribbon bow on back
+		var shawl := SphereMesh.new(); shawl.radius = 0.28; shawl.height = 0.24; shawl.radial_segments = 12; shawl.rings = 6
+		add_mesh(torso, shawl, hat_mat, Vector3(0, 0.54, 0), Vector3.ZERO, Vector3(1.12, 0.72, 0.96))
+		var apron := CylinderMesh.new(); apron.top_radius = 0.22; apron.bottom_radius = 0.34; apron.height = 0.38; apron.radial_segments = 12
+		add_mesh(torso, apron, accent_mat, Vector3(0, 0.06, 0.06), Vector3.ZERO, Vector3(0.82, 1.0, 0.86))
+		var bow := SphereMesh.new(); bow.radius = 0.11; bow.height = 0.16; bow.radial_segments = 8
+		add_mesh(torso, bow, accent_mat, Vector3(0, 0.20, -0.25), Vector3.ZERO, Vector3(1.3, 0.85, 0.6))
 
-	return root
+	# Articulated Arms (shoulders -> hands)
+	var sleeve_mat := skin_mat if role == "smith" else tunic_mat
+	var left_arm := Node3D.new(); left_arm.position = Vector3(-0.30, 0.52, 0)
+	var right_arm := Node3D.new(); right_arm.position = Vector3(0.30, 0.52, 0)
+	for arm_n in [left_arm, right_arm]:
+		var upper := CapsuleMesh.new(); upper.radius = 0.082; upper.height = 0.36; upper.radial_segments = 10; upper.rings = 4
+		add_mesh(arm_n, upper, sleeve_mat, Vector3(0, -0.17, 0))
+		if role == "smith":
+			var cuff := CylinderMesh.new(); cuff.top_radius = 0.095; cuff.bottom_radius = 0.095; cuff.height = 0.14; cuff.radial_segments = 10
+			add_mesh(arm_n, cuff, tunic_mat, Vector3(0, -0.05, 0))
+		var hand := SphereMesh.new(); hand.radius = 0.078; hand.height = 0.15; hand.radial_segments = 10; hand.rings = 5
+		add_mesh(arm_n, hand, skin_mat, Vector3(0, -0.36, 0.02))
+	torso.add_child(left_arm)
+	torso.add_child(right_arm)
+
+	# Handheld Signature Props!
+	if role == "mayor":
+		# Rolled parchment town charter with red wax ribbon in right hand
+		var scroll := CylinderMesh.new(); scroll.top_radius = 0.048; scroll.bottom_radius = 0.048; scroll.height = 0.42; scroll.radial_segments = 8
+		add_mesh(right_arm, scroll, cream_mat, Vector3(0, -0.36, 0.16), Vector3(72, 10, 0))
+		var rib := CylinderMesh.new(); rib.top_radius = 0.054; rib.bottom_radius = 0.054; rib.height = 0.06; rib.radial_segments = 8
+		add_mesh(right_arm, rib, accent_mat, Vector3(0, -0.36, 0.16), Vector3(72, 10, 0))
+	elif role == "smith":
+		# Heavy iron blacksmith forging hammer held proudly in right hand!
+		var ham := Node3D.new(); ham.position = Vector3(0.04, -0.35, 0.08); ham.rotation_degrees = Vector3(132, 0, -14)
+		var h_grip := CylinderMesh.new(); h_grip.top_radius = 0.034; h_grip.bottom_radius = 0.038; h_grip.height = 0.72; h_grip.radial_segments = 8
+		add_mesh(ham, h_grip, leather_mat, Vector3(0, 0.28, 0))
+		var h_head := BoxMesh.new(); h_head.size = Vector3(0.20, 0.20, 0.40)
+		add_mesh(ham, h_head, iron_mat, Vector3(0, 0.64, 0))
+		right_arm.add_child(ham)
+	else:
+		# Woven wooden basket with fresh golden bread loaves in left arm!
+		var bask := CylinderMesh.new(); bask.top_radius = 0.20; bask.bottom_radius = 0.15; bask.height = 0.22; bask.radial_segments = 10
+		add_mesh(left_arm, bask, make_cel_mat(Color("#c49658"), 0.16), Vector3(0.08, -0.34, 0.18))
+		var loaf := SphereMesh.new(); loaf.radius = 0.11; loaf.height = 0.14
+		add_mesh(left_arm, loaf, make_cel_mat(Color("#e8b664"), 0.2), Vector3(0.08, -0.22, 0.18), Vector3.ZERO, Vector3(1.2, 0.8, 0.9))
+
+	# Articulated Head + Distinct Hair + Distinct Hat!
+	var head := Node3D.new()
+	head.position = Vector3(0, 0.72, 0)
+	torso.add_child(head)
+
+	var skull := SphereMesh.new(); skull.radius = 0.27; skull.height = 0.52; skull.radial_segments = 14; skull.rings = 8
+	add_mesh(head, skull, skin_mat, Vector3(0, 0.18, 0))
+	var face_q := QuadMesh.new(); face_q.size = Vector2(0.32, 0.32)
+	add_mesh(head, face_q, face_mat, Vector3(0, 0.17, 0.258), Vector3.ZERO, Vector3.ONE, false)
+
+	var hair_back := SphereMesh.new(); hair_back.radius = 0.30; hair_back.height = 0.50; hair_back.radial_segments = 14; hair_back.rings = 8
+	add_mesh(head, hair_back, hair_mat, Vector3(0, 0.23, -0.05))
+
+	if role == "mayor":
+		# Flowing chestnut side locks + wide pastoral felt mayor hat tilted softly back so eyes show clearly!
+		var lock := CapsuleMesh.new(); lock.radius = 0.085; lock.height = 0.36; lock.radial_segments = 8
+		add_mesh(head, lock, hair_mat, Vector3(-0.24, 0.08, 0.02), Vector3(0, 0, 14))
+		add_mesh(head, lock, hair_mat, Vector3(0.24, 0.08, 0.02), Vector3(0, 0, -14))
+		var hat := Node3D.new(); hat.position = Vector3(0, 0.42, -0.06); hat.rotation_degrees.x = -22.0
+		var brim := CylinderMesh.new(); brim.top_radius = 0.28; brim.bottom_radius = 0.52; brim.height = 0.07; brim.radial_segments = 14
+		add_mesh(hat, brim, hat_mat, Vector3.ZERO)
+		var crown := CylinderMesh.new(); crown.top_radius = 0.19; crown.bottom_radius = 0.29; crown.height = 0.24; crown.radial_segments = 14
+		add_mesh(hat, crown, hat_mat, Vector3(0, 0.14, 0))
+		var band := CylinderMesh.new(); band.top_radius = 0.295; band.bottom_radius = 0.305; band.height = 0.06; band.radial_segments = 14
+		add_mesh(hat, band, accent_mat, Vector3(0, 0.05, 0))
+		var feather := CapsuleMesh.new(); feather.radius = 0.04; feather.height = 0.32; feather.radial_segments = 6
+		add_mesh(hat, feather, accent_mat, Vector3(0.26, 0.22, -0.04), Vector3(-16, 0, -34))
+		head.add_child(hat)
+	elif role == "smith":
+		# Rugged smith's forged cap (tilted slightly back to show brows/eyes) + sculpted beard chin volume
+		var beard := SphereMesh.new(); beard.radius = 0.20; beard.height = 0.24; beard.radial_segments = 10; beard.rings = 5
+		add_mesh(head, beard, hair_mat, Vector3(0, 0.01, 0.14), Vector3.ZERO, Vector3(1.1, 0.9, 0.85))
+		var cap := SphereMesh.new(); cap.radius = 0.31; cap.height = 0.30; cap.radial_segments = 12; cap.rings = 6
+		add_mesh(head, cap, hat_mat, Vector3(0, 0.36, -0.06), Vector3(-14, 0, 0), Vector3(1.06, 0.82, 1.08))
+		var visor := BoxMesh.new(); visor.size = Vector3(0.32, 0.045, 0.16)
+		add_mesh(head, visor, hat_mat, Vector3(0, 0.33, 0.21), Vector3(-6, 0, 0))
+	else:
+		# Innkeeper Mira: braided auburn bun + cream linen kerchief hairband!
+		var bun := SphereMesh.new(); bun.radius = 0.17; bun.height = 0.28; bun.radial_segments = 10; bun.rings = 6
+		add_mesh(head, bun, hair_mat, Vector3(0, 0.28, -0.28))
+		var kerchief := TorusMesh.new(); kerchief.inner_radius = 0.24; kerchief.outer_radius = 0.31; kerchief.rings = 14; kerchief.ring_segments = 6
+		add_mesh(head, kerchief, accent_mat, Vector3(0, 0.32, -0.03), Vector3(18, 0, 0))
+		var cap_puff := SphereMesh.new(); cap_puff.radius = 0.25; cap_puff.height = 0.22; cap_puff.radial_segments = 10; cap_puff.rings = 5
+		add_mesh(head, cap_puff, accent_mat, Vector3(0, 0.39, -0.10))
+
+	return {
+		"root": root,
+		"torso": torso,
+		"head": head,
+		"left_arm": left_arm,
+		"right_arm": right_arm,
+		"role": role,
+		"base_yaw": 0.0
+	}
+

@@ -370,15 +370,24 @@ func _run_smoke_assertions() -> void:
 	assert(GameState.get_max_hp() == 106 + (GameState.level - 1) * 16, "HP formula mismatch")
 	assert(GameState.get_max_mp() == 47 + (GameState.level - 1) * 7, "MP formula mismatch")
 
-	# 5. Verify Save & Load JSON
+	# 5. Verify all 4 weapon/tool attack animations & upgraded Elvia Town NPC rigs
+	assert(world_builder.town_npc_rigs.size() == 3, "Expected 3 detailed town NPC rigs")
+	for slot in [1, 2, 3, 4]:
+		GameState.set_active_slot(slot)
+		player._attack_cd = 0.0
+		player._perform_primary_attack()
+		player.step_player(0.05, true)
+	GameState.set_active_slot(2)
+
+	# 6. Verify Save & Load JSON
 	assert(GameState.save_game(player.position), "Save JSON failed")
 	assert(GameState.load_game(), "Load JSON failed")
 	# Clean up test save file so player starts fresh
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(GameState.SAVE_PATH))
 
-	print("SMOKE_TEST_PASSED lv=%d hp=%d mp=%d gold=%d enemies=%d interactables=%d aggro=%d" % [
+	print("SMOKE_TEST_PASSED lv=%d hp=%d mp=%d gold=%d enemies=%d interactables=%d npcs=%d aggro=%d" % [
 		GameState.level, GameState.get_max_hp(), GameState.get_max_mp(), GameState.gold,
-		enemies.size(), world_builder.interactables.size(), GameState.active_aggro_count
+		enemies.size(), world_builder.interactables.size(), world_builder.town_npc_rigs.size(), GameState.active_aggro_count
 	])
 	get_tree().quit(0)
 
@@ -386,51 +395,110 @@ func _run_smoke_assertions() -> void:
 func _step_visual_capture() -> void:
 	_capture_step += 1
 	if _capture_step == 2:
-		# Shot 1: Direct reference-angle hero wading by two glowing yellow bushes under cool upper-left shade!
 		hud._toast_card.visible = false
 		hud._toast_active_timer = 0.0
 		hud._toast_queue.clear()
-		player.position = Vector3(-6.1, WorldMath.get_height(-6.1, 22.0), 22.0)
-		player.aim_dir = Vector3(-0.22, 0.0, -0.97).normalized()
-		_cam_zoom = 13.8
-		_cam_focus = player.position + Vector3(0.45, 0.75, 0.65)
-		_update_camera(1.0)
-	elif _capture_step == 10:
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("01_elvia_meadow_demo.png"))
-		# Shot 2: Starting country road, signpost, silky grass carpet & translucent slime
-		_cam_zoom = 17.0
-		var st := WorldMath.START_POS
-		player.position = Vector3(st.x, WorldMath.get_height(st.x, st.y), st.y)
-		player.aim_dir = Vector3(0.3, 0.0, 0.95).normalized()
-		_cam_focus = player.position + Vector3(0.0, 1.0, 0.0)
-		_update_camera(1.0)
-	elif _capture_step == 18:
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("02_meadow_road_slime.png"))
-		# Shot 3: Bee Glade fluffy yellow hedges + Wild Bee Red Diamond alert + loot drops
-		_cam_zoom = 17.5
-		player.position = Vector3(17.5, WorldMath.get_height(17.5, 14.5), 14.5)
-		player.aim_dir = Vector3(0.7, 0.0, 0.7).normalized()
-		_cam_focus = player.position + Vector3(0, 1.0, 0)
-		_update_camera(1.0)
-		for e in enemies:
-			if e.kind == "wild_bee":
-				e.trigger_aggro(true)
-				break
-		_spawn_wind_arrow(player.position + Vector3(0.9, 1.0, 0.9), player.aim_dir, 18.0, 5.0, 14.0, 1, 0.0, false, Color("#d8ff6e"), 1.2)
-		_spawn_loot_drop(player.position + Vector3(-2.6, 0.0, 1.4), "bee_crystal", 1)
-		_spawn_loot_drop(player.position + Vector3(-1.4, 0.0, 2.2), "slime_gel", 1)
-		GameState.add_item("bee_stinger", 1, true)
-	elif _capture_step == 28:
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("03_bee_glade_alert.png"))
-		# Shot 4: Elvia Town Plaza at golden dusk
-		GameState.time_hours = 18.05
+		GameState.time_hours = 15.5
 		GameState.time_changed.emit()
-		var tp := WorldMath.TOWN_CENTER + Vector2(0.4, -3.4)
+		# Shot 1: Hero full charged Bow Draw pose (side-on torso, extended bow arm, drawing hand on V-string, glowing arrow!)
+		player.capture_freeze = true
+		GameState.set_active_slot(2)
+		var st := WorldMath.START_POS + Vector2(-1.5, 2.0)
+		player.position = Vector3(st.x, WorldMath.get_height(st.x, st.y), st.y)
+		player.aim_dir = Vector3(0.86, 0.0, 0.51).normalized()
+		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
+		player._is_charging = true
+		player._charge_time = 0.60
+		player._bow_aim_hold = 1.0
+		player._bow_draw = 1.0
+		player._charge_ring.visible = true
+		player._charge_ring.scale = Vector3.ONE * 0.78
+		player._animate_limbs(1.0, false, true)
+		player._update_bow_visual(1.0, 0.0, true)
+		_cam_zoom = 8.4
+		_cam_focus = player.position + Vector3(0.25, 0.85, 0.15)
+		_update_camera(1.0)
+	elif _capture_step == 5:
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("01_bow_draw_pose.png"))
+		# Shot 2: Hero mid-Sword combo horizontal cleave + wide white slash VFX!
+		player._is_charging = false
+		player._charge_ring.visible = false
+		GameState.set_active_slot(1)
+		player.aim_dir = Vector3(0.65, 0.0, 0.76).normalized()
+		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
+		player._start_action("sword_a", 0.34)
+		player._action_time = 0.14
+		player._animate_limbs(1.0, false, false)
+		vfx.spawn_slash_arc(player.position + Vector3(0, 0.95, 0), player.aim_dir, Color("#ffffff"), 2.35, false)
+		_cam_zoom = 8.8
+		_cam_focus = player.position + Vector3(0.25, 0.85, 0.2)
+		_update_camera(1.0)
+	elif _capture_step == 7:
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("02_sword_slash_pose.png"))
+		# Shot 3: Hero Forester Axe heavy high-shoulder diagonal woodchop peak!
+		GameState.set_active_slot(3)
+		player.aim_dir = Vector3(0.76, 0.0, 0.65).normalized()
+		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
+		player._start_action("axe_chop", 0.38)
+		player._action_time = 0.12
+		player._animate_limbs(1.0, false, false)
+		_cam_zoom = 8.8
+		_cam_focus = player.position + Vector3(0.2, 0.92, 0.15)
+		_update_camera(1.0)
+	elif _capture_step == 9:
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("03_axe_chop_pose.png"))
+		# Shot 4: Hero Miner's Pickaxe dramatic two-hand overhead mining wind-up!
+		GameState.set_active_slot(4)
+		player.aim_dir = Vector3(0.74, 0.0, 0.67).normalized()
+		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
+		player._start_action("pick_strike", 0.40)
+		player._action_time = 0.14
+		player._animate_limbs(1.0, false, false)
+		_cam_zoom = 8.8
+		_cam_focus = player.position + Vector3(0.2, 0.95, 0.15)
+		_update_camera(1.0)
+	elif _capture_step == 11:
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("04_pick_slam_pose.png"))
+		# Shot 5: Elvia Town Wide Daytime Panorama (half-timbered cottages, well, cauldron campfire, lanterns, NPCs)
+		player.capture_freeze = false
+		GameState.set_active_slot(2)
+		player._action_kind = ""
+		hud._toast_card.visible = false
+		hud._toast_active_timer = 0.0
+		hud._toast_queue.clear()
+		GameState.time_hours = 15.5
+		GameState.time_changed.emit()
+		var tp := WorldMath.TOWN_CENTER + Vector2(-0.5, 2.6)
 		player.position = Vector3(tp.x, WorldMath.get_height(tp.x, tp.y), tp.y)
 		player.aim_dir = Vector3(0.0, 0.0, -1.0)
+		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
+		_cam_zoom = 20.5
 		_cam_focus = Vector3(WorldMath.TOWN_CENTER.x, WorldMath.get_height(WorldMath.TOWN_CENTER.x, WorldMath.TOWN_CENTER.y) + 1.0, WorldMath.TOWN_CENTER.y - 1.0)
 		_update_camera(1.0)
-	elif _capture_step == 38:
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("04_elvia_town.png"))
+	elif _capture_step == 16:
+		hud._toast_card.visible = false
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("05_elvia_town_day.png"))
+		# Shot 6: Close-up of West Town Square (Mayor Eileen, Town Hall w/ banners & flower boxes, Village Well, Notice Board)
+		var tp2 := WorldMath.TOWN_CENTER + Vector2(-3.6, -1.8)
+		player.position = Vector3(tp2.x, WorldMath.get_height(tp2.x, tp2.y), tp2.y)
+		player.aim_dir = Vector3(-0.6, 0.0, -0.8).normalized()
+		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
+		_cam_zoom = 11.4
+		_cam_focus = Vector3(WorldMath.TOWN_CENTER.x - 5.2, WorldMath.get_height(WorldMath.TOWN_CENTER.x - 5.2, WorldMath.TOWN_CENTER.y - 3.6) + 1.0, WorldMath.TOWN_CENTER.y - 3.6)
+		_update_camera(1.0)
+	elif _capture_step == 20:
+		hud._toast_card.visible = false
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("06_town_npcs_west.png"))
+		# Shot 7: Close-up of East Town Plaza (Blacksmith Barton w/ hammer & forge, Innkeeper Mira w/ basket & cafe table, Cauldron Campfire)
+		var tp3 := WorldMath.TOWN_CENTER + Vector2(1.4, -0.8)
+		player.position = Vector3(tp3.x, WorldMath.get_height(tp3.x, tp3.y), tp3.y)
+		player.aim_dir = Vector3(0.75, 0.0, -0.66).normalized()
+		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
+		_cam_zoom = 11.4
+		_cam_focus = Vector3(WorldMath.TOWN_CENTER.x + 4.8, WorldMath.get_height(WorldMath.TOWN_CENTER.x + 4.8, WorldMath.TOWN_CENTER.y - 1.5) + 1.0, WorldMath.TOWN_CENTER.y - 1.5)
+		_update_camera(1.0)
+	elif _capture_step == 24:
+		hud._toast_card.visible = false
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("07_town_npcs_east.png"))
 		print("VISUAL_CAPTURE_COMPLETE")
 		get_tree().quit(0)

@@ -27,7 +27,7 @@ var sun_motes: GPUParticles3D
 
 var interactables: Array[Dictionary] = []
 var gather_nodes: Array[Dictionary] = []
-var town_npcs: Array[Node3D] = []
+var town_npc_rigs: Array[Dictionary] = []
 
 var _elapsed: float = 0.0
 
@@ -64,10 +64,50 @@ func update_world(delta: float, player_pos: Vector3, camera_pos: Vector3, focus_
 	if campfire_light != null:
 		campfire_light.light_energy = 1.45 + sin(_elapsed * 9.5) * 0.22
 
-	# Gentle idle breathing on town NPCs
-	for i in town_npcs.size():
-		var npc := town_npcs[i]
-		npc.scale.y = 1.0 + sin(_elapsed * 2.5 + float(i) * 1.7) * 0.02
+	# Lively personality idle animations & friendly turn-to-greet when hero approaches!
+	for i in town_npc_rigs.size():
+		var rig := town_npc_rigs[i]
+		var root: Node3D = rig["root"]
+		var torso: Node3D = rig["torso"]
+		var head: Node3D = rig["head"]
+		var l_arm: Node3D = rig["left_arm"]
+		var r_arm: Node3D = rig["right_arm"]
+		var role: String = rig["role"]
+		var phase := _elapsed * 2.4 + float(i) * 1.9
+
+		torso.position.y = 0.48 + sin(phase) * 0.016
+		var to_hero := Vector2(player_pos.x - root.position.x, player_pos.z - root.position.z)
+		var dist_h := to_hero.length()
+		var target_yaw: float = float(rig["base_yaw"])
+		if dist_h < 6.8 and dist_h > 0.15:
+			target_yaw = atan2(to_hero.x, to_hero.y)
+		root.rotation.y = lerp_angle(root.rotation.y, target_yaw, minf(1.0, delta * 5.0))
+
+		if role == "smith":
+			# Sturdy rhythmic hammer heft & proud nod
+			r_arm.rotation.x = -0.45 + sin(_elapsed * 3.6) * 0.28
+			l_arm.rotation.x = -0.15 + sin(phase) * 0.06
+			head.rotation.x = sin(_elapsed * 1.8) * 0.06
+		elif role == "mayor":
+			# Warm welcoming wave when hero is nearby, gentle ledger pose otherwise
+			if dist_h < 5.5:
+				l_arm.rotation.z = 2.35 + sin(_elapsed * 6.5) * 0.25
+				l_arm.rotation.x = -0.35
+			else:
+				l_arm.rotation.z = lerpf(l_arm.rotation.z, 0.12, minf(1.0, delta * 6.0))
+				l_arm.rotation.x = sin(phase) * 0.07
+			r_arm.rotation.x = -0.32 + sin(phase * 0.8) * 0.06
+			head.rotation.y = sin(phase * 0.6) * 0.14
+		else:
+			# Innkeeper Mira: cheerful basket hold & welcoming right-hand wave
+			l_arm.rotation.x = -0.42
+			if dist_h < 5.5:
+				r_arm.rotation.z = -2.25 + sin(_elapsed * 6.2) * 0.24
+				r_arm.rotation.x = -0.30
+			else:
+				r_arm.rotation.z = lerpf(r_arm.rotation.z, -0.14, minf(1.0, delta * 6.0))
+				r_arm.rotation.x = sin(phase) * 0.08
+			head.rotation.z = sin(phase * 0.9) * 0.07
 
 	# Respawn depleted gather nodes after 25s
 	for g in gather_nodes:
@@ -630,24 +670,31 @@ func _build_elvia_town() -> void:
 	var tc := WorldMath.TOWN_CENTER
 	var town_y := WorldMath.get_height(tc.x, tc.y)
 
-	# 4 Cozy Ghibli Half-Timbered Cottages framing the cobblestone town square
+	# 4 Detailed Ghibli Half-Timbered Cottages with unique exteriors framing Elvia Town square
 	var houses := [
-		[tc + Vector2(-9.2, -7.8), Color("#c96248"), 5.6, 4.4, 2.9, 24.0],  # Town Hall / Mayor
-		[tc + Vector2(8.8, -7.6), Color("#5881a8"), 5.8, 4.6, 3.0, -24.0],  # Blacksmith & General Shop
-		[tc + Vector2(10.5, 4.2), Color("#6d9658"), 5.2, 4.2, 2.8, -68.0],  # Cozy Inn
-		[tc + Vector2(-10.8, 3.2), Color("#cf8a44"), 4.8, 4.0, 2.7, 72.0]   # Baker/Miller Cottage
+		[tc + Vector2(-9.2, -7.8), Color("#c65e44"), 5.6, 4.4, 2.9, 24.0, "hall"],    # Town Hall / Mayor
+		[tc + Vector2(8.8, -7.6), Color("#54789c"), 5.8, 4.6, 3.0, -24.0, "smith"],   # Blacksmith & General Shop
+		[tc + Vector2(10.5, 4.2), Color("#668f54"), 5.2, 4.2, 2.8, -68.0, "inn"],     # Cozy Inn
+		[tc + Vector2(-10.8, 3.2), Color("#c98340"), 4.8, 4.0, 2.7, 72.0, "bakery"]   # Baker/Miller Cottage
 	]
 	for hs in houses:
 		var p2: Vector2 = hs[0]
-		var built := StyleFactory.create_town_house(hs[1] as Color, float(hs[2]), float(hs[3]), float(hs[4]))
+		var built := StyleFactory.create_town_house(hs[1] as Color, float(hs[2]), float(hs[3]), float(hs[4]), String(hs[6]))
 		var hnode: Node3D = built["root"]
 		hnode.position = Vector3(p2.x, WorldMath.get_height(p2.x, p2.y), p2.y)
 		hnode.rotation_degrees.y = float(hs[5])
 		add_child(hnode)
 		town_window_mats.append(built["window_mat"] as StandardMaterial3D)
 
+	# Mossy stone Village Well framing the west side of the cobblestone plaza
+	var well_pos := Vector3(tc.x - 5.2, town_y, tc.y + 1.8)
+	var well := StyleFactory.create_village_well()
+	well.position = well_pos
+	well.rotation_degrees.y = 28.0
+	add_child(well)
+
 	# Commission Notice Board right on the north side of the plaza
-	var nb_pos := Vector3(tc.x - 0.8, town_y, tc.y - 6.8)
+	var nb_pos := Vector3(tc.x - 0.6, town_y, tc.y - 6.6)
 	var nb := StyleFactory.create_notice_board()
 	nb.position = nb_pos
 	add_child(nb)
@@ -659,8 +706,8 @@ func _build_elvia_town() -> void:
 		"pos": nb_pos
 	})
 
-	# Warm Campfire in plaza center-east (Rest until next morning 07:00 + full heal)
-	var cf_pos := Vector3(tc.x + 2.8, town_y, tc.y + 1.4)
+	# Warm Campfire with cauldron & sitting logs in plaza center-east
+	var cf_pos := Vector3(tc.x + 2.8, town_y, tc.y + 1.8)
 	var cf := StyleFactory.create_campfire()
 	var cf_root: Node3D = cf["root"]
 	cf_root.position = cf_pos
@@ -675,20 +722,24 @@ func _build_elvia_town() -> void:
 		"pos": cf_pos
 	})
 
-	# 3 Interactive 3D Cartoon NPCs
+	# 3 Detailed Articulated 3D Villager NPCs
 	var npc_specs := [
-		["npc_mayor", "mayor", "镇长 艾琳", "交谈", tc + Vector2(-5.4, -4.0), Color("#4c8273"), Color("#6e442b"), Color("#e8c474"), 35.0],
-		["npc_smith", "shop", "铁匠巴顿 & 杂货铺", "交易 / 强化武器", tc + Vector2(5.2, -3.8), Color("#8c523a"), Color("#453b36"), Color("#5c6370"), -38.0],
-		["npc_inn", "inn", "旅馆老板 米拉", "打听消息 / 补给", tc + Vector2(6.4, 3.2), Color("#c26478"), Color("#8f5332"), Color("#f2dfb8"), -75.0]
+		["npc_mayor", "mayor", "镇长 艾琳", "交谈", tc + Vector2(-5.4, -3.8), 35.0],
+		["npc_smith", "shop", "铁匠巴顿 & 杂货铺", "交易 / 强化武器", tc + Vector2(4.8, -3.6), -36.0],
+		["npc_inn", "inn", "旅馆老板 米拉", "打听消息 / 补给", tc + Vector2(5.4, 1.1), -64.0]
 	]
 	for ns in npc_specs:
 		var p2: Vector2 = ns[4]
 		var npc_pos := Vector3(p2.x, WorldMath.get_height(p2.x, p2.y), p2.y)
-		var npc_mesh := StyleFactory.create_npc_mesh(ns[5] as Color, ns[6] as Color, ns[7] as Color)
-		npc_mesh.position = npc_pos
-		npc_mesh.rotation_degrees.y = float(ns[8])
-		add_child(npc_mesh)
-		town_npcs.append(npc_mesh)
+		var role_key := "smith" if String(ns[1]) == "shop" else String(ns[1])
+		var rig := StyleFactory.create_npc_rig(role_key)
+		var nroot: Node3D = rig["root"]
+		nroot.position = npc_pos
+		var yaw_rad := deg_to_rad(float(ns[5]))
+		nroot.rotation.y = yaw_rad
+		rig["base_yaw"] = yaw_rad
+		add_child(nroot)
+		town_npc_rigs.append(rig)
 		interactables.append({
 			"id": String(ns[0]),
 			"kind": String(ns[1]),
@@ -697,31 +748,29 @@ func _build_elvia_town() -> void:
 			"pos": npc_pos
 		})
 
-	# Warm street lanterns flanking plaza entrance
-	var lantern_pts := [tc + Vector2(-5.8, 5.2), tc + Vector2(3.8, -6.5), tc + Vector2(-7.8, -1.5)]
-	var post_mat := StyleFactory.make_cel_mat(Color("#5e422b"), 0.12)
-	var bulb_mat := StandardMaterial3D.new()
-	bulb_mat.albedo_color = Color("#fff0b5")
-	bulb_mat.emission_enabled = true
-	bulb_mat.emission = Color("#ffb84d")
-	bulb_mat.emission_energy_multiplier = 1.6
-	for lp in lantern_pts:
-		var lnode := Node3D.new()
+	# Curved wrought-iron Ghibli street lanterns framing the plaza
+	var lantern_specs := [
+		[tc + Vector2(-5.8, 5.4), 35.0],
+		[tc + Vector2(3.6, -6.4), -155.0],
+		[tc + Vector2(-7.8, -1.5), 85.0],
+		[tc + Vector2(7.6, -0.5), -95.0]
+	]
+	for ls in lantern_specs:
+		var lp: Vector2 = ls[0]
+		var built_l := StyleFactory.create_street_lantern()
+		var lnode: Node3D = built_l["root"]
 		lnode.position = Vector3(lp.x, WorldMath.get_height(lp.x, lp.y), lp.y)
-		var post := CylinderMesh.new()
-		post.top_radius = 0.08; post.bottom_radius = 0.11; post.height = 2.6; post.radial_segments = 6
-		StyleFactory.add_mesh(lnode, post, post_mat, Vector3(0, 1.3, 0))
-		var bulb := SphereMesh.new()
-		bulb.radius = 0.22; bulb.height = 0.36; bulb.radial_segments = 6; bulb.rings = 4
-		StyleFactory.add_mesh(lnode, bulb, bulb_mat, Vector3(0, 2.65, 0), Vector3.ZERO, Vector3.ONE, false)
-		var light := OmniLight3D.new()
-		light.light_color = Color("#ffbc66")
-		light.light_energy = 0.6
-		light.omni_range = 10.5
-		light.position = Vector3(0, 2.75, 0)
-		lnode.add_child(light)
-		town_lantern_lights.append(light)
+		lnode.rotation_degrees.y = float(ls[1])
 		add_child(lnode)
+		town_lantern_lights.append(built_l["light"] as OmniLight3D)
+
+	# Fluffy town perimeter flower bushes softening the plaza borders
+	var town_bush_mat := StyleFactory.make_foliage_mat(Color("#f0ea56"), Color("#99b044"), Color("#3c6b4e"), false)
+	canopy_materials.append(town_bush_mat)
+	for bp in [tc + Vector2(-3.8, -7.8), tc + Vector2(2.6, -7.8), tc + Vector2(-8.6, 5.8), tc + Vector2(8.2, 6.2)]:
+		var tb := StyleFactory.create_meadow_bush(town_bush_mat, 0.92, bp.x * 19.0)
+		tb.position = Vector3(bp.x, WorldMath.get_height(bp.x, bp.y), bp.y)
+		add_child(tb)
 
 
 func _build_ambient_particles() -> void:
