@@ -402,7 +402,10 @@ func _run_smoke_assertions() -> void:
 		player._cast_skill_r()
 		player._attack_cd = 0.0
 		player._perform_primary_attack()
-		player.step_player(0.05, true)
+		# Step through full swing duration so every delayed melee VFX callback fires and ticks cleanly!
+		for _step_i in 8:
+			player.step_player(0.05, true)
+			vfx._process(0.05)
 	GameState.set_active_slot(2)
 
 	var pts_before_reset := GameState.talent_points
@@ -457,107 +460,128 @@ func _run_smoke_assertions() -> void:
 	]
 
 
+func _reset_vfx_for_capture() -> void:
+	for c in vfx.get_children():
+		c.queue_free()
+	vfx._particles.clear()
+	vfx._slashes.clear()
+	vfx._shader_arcs.clear()
+	vfx._telegraphs.clear()
+	for c in projectiles_container.get_children():
+		c.queue_free()
+	player._pending_vfx.clear()
+	player._backflip_timer = 0.0
+	player._backflip_vel = Vector3.ZERO
+	player.jump_height = 0.0
+	player._jump_vel = 0.0
+
+
+func _sim_capture_action(total_sec: float, step_dt: float = 0.015) -> void:
+	vfx.set_process(false)
+	player.capture_freeze = false
+	var t := 0.0
+	while t < total_sec:
+		var dt := minf(step_dt, total_sec - t)
+		player.step_player(dt, true)
+		vfx._process(dt)
+		t += dt
+	player.capture_freeze = true
+
+
 func _step_visual_capture() -> void:
 	_capture_step += 1
+	var arena_xz := WorldMath.START_POS + Vector2(-1.0, 1.2)
+	var arena_pos := Vector3(arena_xz.x, WorldMath.get_height(arena_xz.x, arena_xz.y), arena_xz.y)
+
 	if _capture_step == 2:
-		hud._toast_card.visible = false
-		hud._toast_active_timer = 0.0
-		hud._toast_queue.clear()
 		GameState.time_hours = 15.5
 		GameState.time_changed.emit()
-		# Shot 1: Arrows realistically embedded in BOTH roadside boulder (stone) and shade tree (wood)!
-		player.capture_freeze = true
-		GameState.set_active_slot(2)
-		var hp := Vector2(-8.6, 19.6)
-		player.position = Vector3(hp.x, WorldMath.get_height(hp.x, hp.y), hp.y)
-		player.aim_dir = Vector3(0.32, 0.0, -0.95).normalized()
-		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
-		_cam_zoom = 12.2
-		_cam_focus = Vector3(-9.6, WorldMath.get_height(-9.6, 17.5) + 0.9, 17.5)
-		_update_camera(1.0)
-		# Fire 2 arrows into boulder (-7.5, 16.5) and 2 arrows into shade tree (-12.2, 17.8) from south side
-		var d_rock := Vector3(-7.5 - hp.x, 0.0, 16.5 - hp.y).normalized()
-		var d_rock2 := Vector3(-7.3 - (hp.x + 0.8), 0.0, 16.5 - (hp.y - 0.1)).normalized()
-		var d_tree := Vector3(-12.2 - hp.x, 0.0, 17.8 - hp.y).normalized()
-		var d_tree2 := Vector3(-12.2 - (hp.x - 0.3), 0.0, 17.9 - (hp.y + 0.5)).normalized()
-		_capture_arrows.clear()
-		_capture_arrows.append(_spawn_wind_arrow(Vector3(hp.x, WorldMath.get_height(hp.x, hp.y) + 0.68, hp.y), d_rock, 16.0, 5.0, 28.0, 1, 0.0, false, Color("#d8ff6e"), 1.0))
-		_capture_arrows.append(_spawn_wind_arrow(Vector3(hp.x + 0.8, WorldMath.get_height(hp.x + 0.8, hp.y - 0.1) + 0.68, hp.y - 0.1), d_rock2, 16.0, 5.0, 28.0, 1, 0.0, false, Color("#ffe866"), 1.2))
-		_capture_arrows.append(_spawn_wind_arrow(Vector3(hp.x, WorldMath.get_height(hp.x, hp.y) + 0.68, hp.y), d_tree, 16.0, 5.0, 28.0, 1, 0.0, false, Color("#d8ff6e"), 1.0))
-		_capture_arrows.append(_spawn_wind_arrow(Vector3(hp.x - 0.3, WorldMath.get_height(hp.x - 0.3, hp.y + 0.5) + 0.68, hp.y + 0.5), d_tree2, 16.0, 5.0, 28.0, 1, 0.0, false, Color("#b8ff66"), 1.15))
-	elif _capture_step == 14:
-		hud._toast_card.visible = false
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("01_arrow_stuck_obstacles.png"))
-		# Shot 2: Expanded 6-Branch Weapon Talent Tree Modal with filter toolbar & Reset button!
-		GameState.talent_points = 12
-		GameState.unlock_talent("whirlwind_slash")
-		GameState.unlock_talent("multishot")
-		GameState.talent_points = 3
-		panels.open_panel("talents")
-	elif _capture_step == 18:
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("02_talent_tree_all_weapons.png"))
-		# Unlock remaining weapon skills for live action captures!
-		panels.close_panel()
-		GameState.talent_points = 15
-		for tid in ["keen_edge", "sword_wave", "swift_wind", "piercing_sun", "timber_cleave", "lumberjack_vigor", "throwing_axe", "earth_shatter", "ore_prospector", "meteor_strike"]:
+		GameState.talent_points = 18
+		for tid in ["whirlwind_slash", "keen_edge", "sword_wave", "multishot", "swift_wind", "piercing_sun", "timber_cleave", "lumberjack_vigor", "throwing_axe", "earth_shatter", "ore_prospector", "meteor_strike"]:
 			GameState.unlock_talent(tid)
 		hud._toast_card.visible = false
 		hud._toast_active_timer = 0.0
 		hud._toast_queue.clear()
-		player.capture_freeze = true
-		var st := WorldMath.START_POS + Vector2(-1.2, 1.5)
-		player.position = Vector3(st.x, WorldMath.get_height(st.x, st.y), st.y)
-		player.aim_dir = Vector3(0.75, 0.0, 0.66).normalized()
-		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
-		_cam_zoom = 11.8
-		_cam_focus = player.position + Vector3(0.3, 0.85, 0.2)
-		_update_camera(1.0)
-		# Shot 3: Sword Q — Whirlwind Slash + cyan shockwave ring + HUD Q 旋风 / R 剑气
+		_cam_zoom = 10.6
+
+		# Shot 1: Sword Primary Forehand — curved horizontal crescent sweeping in sync with blade!
+		_reset_vfx_for_capture()
 		GameState.set_active_slot(1)
-		GameState.mp = float(GameState.get_max_mp())
-		GameState.skill_cooldowns["Q"] = 0.0
-		player._cast_skill_q()
-		player._action_time = 0.14
-		player._animate_limbs(1.0, false, false)
-	elif _capture_step == 19:
+		player._sword_combo = 0
+		player.position = arena_pos
+		player.aim_dir = Vector3(0.76, 0.0, 0.65).normalized()
+		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
+		player._attack_cd = 0.0
+		player._perform_primary_attack()
+		_sim_capture_action(0.125)
+		_cam_focus = player.position + player.aim_dir * 0.55 + Vector3(0.0, 0.85, 0.0)
+		_update_camera(1.0)
+	elif _capture_step == 4:
 		hud._toast_card.visible = false
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("03_sword_whirlwind.png"))
-		# Shot 4: Axe R — Spinning Boomerang Throwing Axe mid-flight + HUD Q 重劈 / R 飞斧
-		for c in projectiles_container.get_children():
-			c.queue_free()
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("01_sword_horiz_crescent.png"))
+
+		# Shot 2: Forester Axe Primary (SE/East side angle) — upright overhead-to-ground diagonal chop!
+		_reset_vfx_for_capture()
+		GameState.set_active_slot(3)
+		player.position = arena_pos
+		player.aim_dir = Vector3(0.88, 0.0, 0.47).normalized()
+		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
+		player._attack_cd = 0.0
+		player._perform_primary_attack()
+		_sim_capture_action(0.185)
+		_cam_focus = player.position + player.aim_dir * 0.65 + Vector3(0.0, 0.95, 0.0)
+		_update_camera(1.0)
+	elif _capture_step == 6:
+		hud._toast_card.visible = false
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("02_axe_vert_chop_side.png"))
+
+		# Shot 3: Forester Axe Q Heavy Cleave aiming NORTH/NW (matching user screenshot angle!)
+		_reset_vfx_for_capture()
 		GameState.set_active_slot(3)
 		GameState.mp = float(GameState.get_max_mp())
-		GameState.skill_cooldowns["R"] = 0.0
-		player.aim_dir = Vector3(0.82, 0.0, 0.57).normalized()
+		GameState.skill_cooldowns["Q"] = 0.0
+		player.position = arena_pos
+		player.aim_dir = Vector3(-0.30, 0.0, -0.95).normalized()
 		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
-		player._action_kind = "axe_chop"
-		player._action_dur = 0.36
-		player._action_time = 0.16
-		player._animate_limbs(1.0, false, false)
-		var axe_p := _spawn_wind_arrow(player.position + Vector3(0.0, 0.72, 0.0), player.aim_dir, 24.0, 8.5, 22.0, 12, 1.5, false, Color("#ffaa4c"), 1.22, "boomerang_axe", player)
-		axe_p.position = player.position + player.aim_dir * 2.55 + Vector3(0.0, 0.78, 0.0)
-		axe_p.set_physics_process(false)
-		GameState.consume_skill("R", 20.0, 9.0)
-		_cam_focus = player.position + player.aim_dir * 1.4 + Vector3(0.0, 0.85, 0.0)
+		player._cast_skill_q()
+		_sim_capture_action(0.235)
+		_cam_focus = player.position + player.aim_dir * 0.85 + Vector3(0.0, 0.95, 0.0)
 		_update_camera(1.0)
-	elif _capture_step == 20:
+	elif _capture_step == 8:
 		hud._toast_card.visible = false
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("04_axe_boomerang.png"))
-		# Shot 5: Pickaxe Q — Earth Shatter Shockwave Slam + HUD Q 震地 / R 崩山
-		for c in projectiles_container.get_children():
-			c.queue_free()
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("03_axe_heavy_cleave_north.png"))
+
+		# Shot 4: Miner's Pickaxe Q Earth Shatter — pure upright vertical overhead slam + ground crack & shockwave!
+		_reset_vfx_for_capture()
 		GameState.set_active_slot(4)
 		GameState.mp = float(GameState.get_max_mp())
 		GameState.skill_cooldowns["Q"] = 0.0
-		player.aim_dir = Vector3(0.65, 0.0, 0.76).normalized()
+		player.position = arena_pos
+		player.aim_dir = Vector3(0.76, 0.0, 0.65).normalized()
 		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
 		player._cast_skill_q()
-		player._action_time = 0.22
-		player._animate_limbs(1.0, false, false)
-		_cam_focus = player.position + Vector3(0.2, 0.85, 0.2)
+		_sim_capture_action(0.23)
+		_cam_focus = player.position + player.aim_dir * 0.45 + Vector3(0.0, 0.95, 0.0)
 		_update_camera(1.0)
-	elif _capture_step == 21:
+	elif _capture_step == 10:
 		hud._toast_card.visible = false
-		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("05_pickaxe_shatter.png"))
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("04_pickaxe_vert_slam.png"))
+
+		# Shot 5: Iron Sword Q Whirlwind Slash — twin counter-tilted 300-deg spinning cyclone ribbons!
+		_reset_vfx_for_capture()
+		GameState.set_active_slot(1)
+		GameState.mp = float(GameState.get_max_mp())
+		GameState.skill_cooldowns["Q"] = 0.0
+		player.position = arena_pos
+		player.aim_dir = Vector3(0.72, 0.0, 0.69).normalized()
+		player._visual.rotation.y = atan2(player.aim_dir.x, player.aim_dir.z)
+		player._cast_skill_q()
+		_sim_capture_action(0.14)
+		_cam_zoom = 11.6
+		_cam_focus = player.position + Vector3(0.0, 0.85, 0.0)
+		_update_camera(1.0)
+	elif _capture_step == 12:
+		hud._toast_card.visible = false
+		get_viewport().get_texture().get_image().save_png(_capture_dir.path_join("05_sword_whirlwind_cyclone.png"))
 		print("VISUAL_CAPTURE_COMPLETE")
 		get_tree().quit(0)

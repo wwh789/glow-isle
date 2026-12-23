@@ -45,6 +45,7 @@ var _bow_recoil: float = 0.0
 var _bow_aim_hold: float = 0.0
 var _quick_draw_timer: float = 0.0
 var _pending_quick_shot: float = 0.0
+var _pending_vfx: Array[Dictionary] = []
 var _land_squash: float = 0.0
 var capture_freeze: bool = false
 
@@ -377,6 +378,7 @@ func _build_weapons(wood_mat: Material, gold_mat: Material) -> void:
 
 
 func _on_weapon_changed(slot: int) -> void:
+	_pending_vfx.clear()
 	for k in _weapon_meshes.keys():
 		(_weapon_meshes[k] as Node3D).visible = (int(k) == slot)
 	if slot != 2:
@@ -468,6 +470,14 @@ func _start_action(kind: String, duration: float) -> void:
 	_swing_timer = duration
 
 
+func _queue_vfx(delay: float, fn: Callable) -> void:
+	if delay <= 0.0:
+		if fn.is_valid():
+			fn.call()
+		return
+	_pending_vfx.append({"delay": delay, "fn": fn})
+
+
 func step_player(delta: float, input_blocked: bool) -> void:
 	if capture_freeze:
 		return
@@ -480,6 +490,16 @@ func step_player(delta: float, input_blocked: bool) -> void:
 	_bow_aim_hold = maxf(0.0, _bow_aim_hold - delta)
 	_quick_draw_timer = maxf(0.0, _quick_draw_timer - delta)
 	_land_squash = maxf(0.0, _land_squash - delta * 5.5)
+
+	# Fire animation-synced melee slash crescents & ground cleavage impacts on exact swing frames!
+	for i in range(_pending_vfx.size() - 1, -1, -1):
+		var ev := _pending_vfx[i]
+		ev["delay"] = float(ev["delay"]) - delta
+		if float(ev["delay"]) <= 0.0:
+			var cb: Callable = ev["fn"]
+			_pending_vfx.remove_at(i)
+			if cb.is_valid():
+				cb.call()
 
 	# Complete snappy quick-shot bow draw anticipation -> release wind arrow!
 	if _pending_quick_shot > 0.0:
@@ -919,27 +939,47 @@ func _perform_primary_attack() -> void:
 			_attack_cd = 0.34
 		return
 
-	# Distinct Melee / Tool Action Animation & Feel per Slot!
+	# Distinct Melee / Tool Action Animation & Motion-Synced Curved VFX per Slot!
 	if GameState.active_slot == 1:
 		_attack_cd = GameState.get_sword_cd()
-		var slash_kind := "sword_a" if _sword_combo == 0 else "sword_b"
+		var is_forehand := (_sword_combo == 0)
+		var slash_kind := "sword_a" if is_forehand else "sword_b"
 		_sword_combo = 1 - _sword_combo
 		_start_action(slash_kind, 0.28 if GameState.has_talent("keen_edge") else 0.32)
 		AudioSynth.play_sword_swing()
-		if _vfx != null:
-			_vfx.spawn_slash_arc(position + Vector3(0, 0.95, 0), aim_dir, Color("#ffffff"), 2.35, _sword_combo == 0)
+		var dir_snap := aim_dir
+		var arc_mode := "horiz_r2l" if is_forehand else "horiz_l2r"
+		var arc_col := Color("#4ad8ff") if is_forehand else Color("#7ef2cc")
+		_queue_vfx(0.055, func() -> void:
+			if _vfx != null:
+				_vfx.spawn_slash_arc(position + Vector3(0.0, jump_height + 0.96, 0.0), dir_snap, arc_col, 2.05, false, arc_mode)
+		)
 	elif GameState.active_slot == 3:
 		_attack_cd = 0.42
 		_start_action("axe_chop", 0.38)
 		AudioSynth.play_sword_swing()
-		if _vfx != null:
-			_vfx.spawn_slash_arc(position + Vector3(0, 0.92, 0), aim_dir, Color("#ffe08a"), 2.0, false)
+		var dir_snap := aim_dir
+		_queue_vfx(0.115, func() -> void:
+			if _vfx != null:
+				_vfx.spawn_slash_arc(position + Vector3(0.0, jump_height + 1.06, 0.0), dir_snap, Color("#ff8c1a"), 1.78, false, "diag_chop")
+		)
+		_queue_vfx(0.175, func() -> void:
+			if _vfx != null:
+				_vfx.spawn_ground_impact(position + dir_snap * 1.42, dir_snap, Color("#ffa62b"), 1.32, false)
+		)
 	else:
 		_attack_cd = 0.44
 		_start_action("pick_strike", 0.40)
 		AudioSynth.play_sword_swing()
-		if _vfx != null:
-			_vfx.spawn_burst(position + aim_dir * 1.25 + Vector3(0, 0.45, 0), Color("#ffd878"), 6, 3.0, 5.0, 0.7)
+		var dir_snap := aim_dir
+		_queue_vfx(0.135, func() -> void:
+			if _vfx != null:
+				_vfx.spawn_slash_arc(position + Vector3(0.0, jump_height + 1.08, 0.0), dir_snap, Color("#ffaa1a"), 1.80, false, "vert_slam")
+		)
+		_queue_vfx(0.195, func() -> void:
+			if _vfx != null:
+				_vfx.spawn_ground_impact(position + dir_snap * 1.42, dir_snap, Color("#ffb229"), 1.40, false)
+		)
 
 	var hit_center := position + aim_dir * 1.45
 	if _enemies_provider.is_valid():
@@ -1037,9 +1077,8 @@ func _cast_whirlwind_slash() -> void:
 	_start_action("whirlwind", 0.44)
 	AudioSynth.play_whirlwind()
 	if _vfx != null:
-		_vfx.spawn_shockwave_ring(position, 3.3, Color("#7ef2ff"), 0.34)
-		_vfx.spawn_slash_arc(position + Vector3(0, 0.95, 0), aim_dir, Color("#b8f5ff"), 2.9, false)
-		_vfx.spawn_slash_arc(position + Vector3(0, 0.95, 0), -aim_dir, Color("#ffffff"), 2.9, true)
+		_vfx.spawn_whirlwind_slash(position, 3.3, Color("#2ecbff"), 0.44)
+		_vfx.spawn_burst(position + Vector3(0.0, 0.9, 0.0), Color("#7ee8ff"), 10, 4.6, 4.0, 0.72)
 	if _enemies_provider.is_valid():
 		var dmg := float(GameState.get_base_atk()) * 1.55
 		for e in _enemies_provider.call():
@@ -1061,6 +1100,11 @@ func _cast_sword_wave() -> void:
 	GameState.consume_skill("R", 22.0, 10.0)
 	_start_action("sword_a", 0.34)
 	AudioSynth.play_whirlwind()
+	var dir_snap := aim_dir
+	_queue_vfx(0.055, func() -> void:
+		if _vfx != null:
+			_vfx.spawn_slash_arc(position + Vector3(0.0, jump_height + 0.96, 0.0), dir_snap, Color("#38dcff"), 2.15, false, "horiz_r2l")
+	)
 	var dmg := float(GameState.get_base_atk()) * 2.2
 	_fire_arrow(aim_dir, dmg, 12.0, 26.0, 6, 0.0, true, Color("#7ef2ff"), 1.0, "sword_wave", null)
 
@@ -1074,11 +1118,20 @@ func _cast_timber_cleave() -> void:
 	_start_action("axe_cleave_heavy", 0.44)
 	_backflip_vel = aim_dir * 7.5
 	_backflip_timer = 0.14
-	AudioSynth.play_earth_slam()
+	AudioSynth.play_sword_swing()
+	var dir_snap := aim_dir
 	var hit_center := position + aim_dir * 1.9
-	if _vfx != null:
-		_vfx.spawn_slash_arc(position + Vector3(0, 0.92, 0), aim_dir, Color("#ffba5c"), 2.9, true)
-		_vfx.spawn_shockwave_ring(hit_center, 2.5, Color("#ffa64d"), 0.32)
+	_queue_vfx(0.125, func() -> void:
+		if _vfx != null:
+			_vfx.spawn_slash_arc(position + Vector3(0.0, jump_height + 1.12, 0.0), dir_snap, Color("#ff5214"), 2.28, false, "vert_chop")
+	)
+	_queue_vfx(0.195, func() -> void:
+		AudioSynth.play_earth_slam()
+		if _vfx != null:
+			var ic := position + dir_snap * 1.85
+			_vfx.spawn_ground_impact(ic, dir_snap, Color("#ff7a1f"), 2.15, true)
+			_vfx.spawn_shockwave_ring(ic, 2.5, Color("#ff7e29"), 0.34)
+	)
 	if _enemies_provider.is_valid():
 		var dmg := float(GameState.get_base_atk()) * 1.85 * GameState.get_axe_damage_mult()
 		for e in _enemies_provider.call():
@@ -1112,10 +1165,18 @@ func _cast_earth_shatter() -> void:
 		return
 	GameState.consume_skill("Q", 14.0, 6.0)
 	_start_action("pick_slam_heavy", 0.48)
-	AudioSynth.play_earth_slam()
-	if _vfx != null:
-		_vfx.spawn_shockwave_ring(position, 4.0, Color("#ffd15c"), 0.40)
-		_vfx.spawn_burst(position + Vector3(0, 0.4, 0), Color("#f2c46d"), 12, 4.6, 11.0, 0.85)
+	AudioSynth.play_sword_swing()
+	var dir_snap := aim_dir
+	_queue_vfx(0.145, func() -> void:
+		if _vfx != null:
+			_vfx.spawn_slash_arc(position + Vector3(0.0, jump_height + 1.14, 0.0), dir_snap, Color("#ff9614"), 2.28, false, "vert_slam")
+	)
+	_queue_vfx(0.215, func() -> void:
+		AudioSynth.play_earth_slam()
+		if _vfx != null:
+			_vfx.spawn_ground_impact(position + dir_snap * 1.15, dir_snap, Color("#ffad24"), 2.35, true)
+			_vfx.spawn_shockwave_ring(position, 4.0, Color("#ffb22e"), 0.42)
+	)
 	if _enemies_provider.is_valid():
 		var dmg := float(GameState.get_base_atk()) * 1.60 * GameState.get_pick_damage_mult()
 		for e in _enemies_provider.call():
@@ -1140,7 +1201,12 @@ func _cast_meteor_strike() -> void:
 	_was_airborne = true
 	_backflip_vel = aim_dir * 8.5
 	_backflip_timer = 0.22
-	AudioSynth.play_earth_slam()
+	AudioSynth.play_sword_swing()
+	var dir_snap := aim_dir
+	_queue_vfx(0.155, func() -> void:
+		if _vfx != null:
+			_vfx.spawn_slash_arc(position + Vector3(0.0, jump_height + 1.10, 0.0), dir_snap, Color("#ff5e14"), 2.48, false, "vert_slam")
+	)
 
 	var origin := position + Vector3(0.0, 0.86, 0.0)
 	var max_dist := 6.4
@@ -1153,14 +1219,23 @@ func _cast_meteor_strike() -> void:
 
 	var hit_ids: Dictionary = {}
 	var dmg := float(GameState.get_base_atk()) * 2.35 * GameState.get_pick_damage_mult()
-	for step_d in [2.0, 4.2, 6.4]:
-		if float(step_d) > max_dist + 0.4:
+	var step_dists: Array[float] = [2.0, 4.2, 6.4]
+	for idx in step_dists.size():
+		var step_d := step_dists[idx]
+		if step_d > max_dist + 0.4:
 			break
-		var rp := position + aim_dir * minf(float(step_d), max_dist)
+		var rp := position + aim_dir * minf(step_d, max_dist)
 		rp.y = WorldMath.get_height(rp.x, rp.z)
-		if _vfx != null:
-			_vfx.spawn_shockwave_ring(rp, 2.3, Color("#ff9b42"), 0.42)
-			_vfx.spawn_burst(rp + Vector3(0, 0.4, 0), Color("#ffd278"), 8, 4.0, 10.0, 0.8)
+		var rp_snap := rp
+		var delay_t := 0.21 + float(idx) * 0.075
+		var play_slam := (idx == 0)
+		_queue_vfx(delay_t, func() -> void:
+			if play_slam:
+				AudioSynth.play_earth_slam()
+			if _vfx != null:
+				_vfx.spawn_ground_impact(rp_snap, dir_snap, Color("#ff7e1f"), 1.95, true)
+				_vfx.spawn_shockwave_ring(rp_snap, 2.3, Color("#ff7b24"), 0.42)
+		)
 		if _enemies_provider.is_valid():
 			for e in _enemies_provider.call():
 				if is_instance_valid(e) and e.alive:
@@ -1216,8 +1291,12 @@ func _cast_backflip_shot() -> void:
 		# Melee/Tool weapons keep equipped tool & sweep a defensive slowing wind slash!
 		_start_action("sword_b", 0.30)
 		AudioSynth.play_sword_swing()
-		if _vfx != null:
-			_vfx.spawn_slash_arc(position + Vector3(0, 0.92, 0), aim_dir, Color("#7ef2ff"), 2.75, false)
+		var launch_pos := position
+		var dir_snap := aim_dir
+		_queue_vfx(0.045, func() -> void:
+			if _vfx != null:
+				_vfx.spawn_slash_arc(launch_pos + Vector3(0.0, 0.94, 0.0), dir_snap, Color("#38dcff"), 2.15, false, "horiz_l2r")
+		)
 		var hit_center := position + aim_dir * 1.5
 		if _enemies_provider.is_valid():
 			var dmg := float(GameState.get_base_atk()) * 1.05
