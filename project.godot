@@ -13,7 +13,7 @@ config_version=5
 config/name="伊尔薇亚 · 田园奇幻探索 ARPG"
 config/description="吉卜力手绘清新风 2.5D/3D 斜俯视角开放探索动作 RPG（Godot 4 · 方案 B）"
 run/main_scene="res://scenes/main.tscn"
-config/features=PackedStringArray("4.3", "Forward Plus")
+config/features=PackedStringArray("4.3", "GL Compatibility")
 config/icon="res://icon.svg"
 
 [autoload]
@@ -39,6 +39,8 @@ window/stretch/aspect="expand"
 
 [rendering]
 
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
 anti_aliasing/quality/msaa_3d=2
 lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3

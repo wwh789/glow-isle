@@ -1,0 +1,51 @@
+name: Build Standalone Playable Packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: "4.8-stable"
+      TEMPLATE_DIR: "4.8.stable"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Godot 4.8 and Export Templates
+        run: |
+          mkdir -p "$HOME/godot" "$HOME/.local/share/godot/export_templates/$TEMPLATE_DIR"
+          curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -o /tmp/godot.zip -d "$HOME/godot"
+          chmod +x "$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64"
+          curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz" -o /tmp/templates.tpz
+          unzip -o -j /tmp/templates.tpz "templates/*" -d "$HOME/.local/share/godot/export_templates/$TEMPLATE_DIR/"
+
+      - name: Import resources & Smoke Test
+        run: |
+          "$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64" --headless --audio-driver Dummy --import --path . || true
+          "$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64" --headless --audio-driver Dummy --path . -- --smoke-test
+
+      - name: Export Windows x64, macOS Universal, and Linux x64
+        run: |
+          mkdir -p exports/windows exports/macos exports/linux dist
+          "$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path . --export-release "Windows Desktop" exports/windows/ElviaARPG.exe
+          "$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path . --export-release "macOS" exports/macos/ElviaARPG-macOS.zip
+          "$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path . --export-release "Linux" exports/linux/ElviaARPG.x86_64
+          cp README.md exports/windows/README.txt
+          (cd exports/windows && zip -9 -r ../../dist/ElviaARPG-Windows-x64.zip ElviaARPG.exe README.txt)
+          cp exports/macos/ElviaARPG-macOS.zip dist/ElviaARPG-macOS.zip
+          (cd exports/linux && zip -9 -r ../../dist/ElviaARPG-Linux-x64.zip ElviaARPG.x86_64)
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: elvia-arpg-standalone
+          path: dist/*.zip

@@ -12,8 +12,10 @@ static func get_cjk_font() -> SystemFont:
 		return _cached_font
 	var f := SystemFont.new()
 	f.font_names = PackedStringArray([
+		"Microsoft YaHei UI",
 		"Microsoft YaHei",
 		"PingFang SC",
+		"Hiragino Sans GB",
 		"Noto Sans CJK SC",
 		"Noto Sans Mono CJK SC",
 		"Noto Serif CJK SC",

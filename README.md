@@ -35,7 +35,15 @@
 
 ---
 
-## 本地运行方式（Godot 4）
+## 免安装双击试玩（无需安装 Godot）
+
+前往本仓库的 [Releases 页面](https://github.com/wwh789/glow-isle/releases) 下载对应系统的免安装压缩包：
+
+- **Windows 64 位**：下载 `ElviaARPG-Windows-x64.zip`，解压后直接双击 **`ElviaARPG.exe`** 即可进入游戏（资源已内嵌单文件）。
+- **macOS（Apple Silicon / Intel 通用）**：下载 `ElviaARPG-macOS.zip`，解压后双击 **`ElviaARPG.app`**（首次打开若提示未签名，右键点击 → 选择「打开」即可）。
+- **Linux 64 位**：下载 `ElviaARPG-Linux-x64.zip`，解压后运行 `./ElviaARPG.x86_64`。
+
+## 源码运行方式（Godot 4）
 
 1. 安装 **Godot 4.3 或更高版本**（推荐 Godot 4.4 ~ 4.8 标准版，无需 C# / Mono）。
 2. 打开 Godot 项目管理器，点击 **导入（Import）**，选择本仓库根目录的 `project.godot`。
