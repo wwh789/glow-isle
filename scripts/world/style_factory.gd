@@ -1331,31 +1331,167 @@ static func create_town_archway() -> Dictionary:
 	return {"root": root, "light": light}
 
 
-static func create_farm_garden_reserve() -> Node3D:
-	## Reserved 6-plot Sunny Farm Garden right beside Lilian's Mill (Stage-2 farming ready!)
+static func create_farm_garden_reserve() -> Dictionary:
+	## Interactive 6-plot Sunny Farm Garden right beside Lilian's Mill with live 3D growth states:
+	## locked / empty dry soil / wet watered soil / sprouts / mature sweet berries & jade melons!
 	var root := Node3D.new()
 	var timber_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#785234"), Vector2(1.2, 1.2), 0.10)
-	var soil_mat := make_cel_mat(Color("#6b4a30"), 0.12)
-	var furrow_mat := make_cel_mat(Color("#543823"), 0.10)
-	var sprout_mat := make_cel_mat(Color("#6ec44d"), 0.22)
+	var locked_soil_mat := make_cel_mat(Color("#8c7a5f"), 0.08)
+	var locked_furrow_mat := make_cel_mat(Color("#75634a"), 0.08)
+	var dry_soil_mat := make_cel_mat(Color("#6e4c31"), 0.12)
+	var dry_furrow_mat := make_cel_mat(Color("#543823"), 0.10)
+	var wet_soil_mat := make_cel_mat(Color("#3a2314"), 0.24, 0.42)
+	var wet_furrow_mat := make_cel_mat(Color("#29170c"), 0.22, 0.40)
+
+	var mound_mat := make_cel_mat(Color("#4c301c"), 0.12)
+	var water_bead_mat := StandardMaterial3D.new()
+	water_bead_mat.albedo_color = Color("#74dcff")
+	water_bead_mat.emission_enabled = true
+	water_bead_mat.emission = Color("#48c6f0")
+	water_bead_mat.emission_energy_multiplier = 0.75
+	water_bead_mat.roughness = 0.15
+
+	var weed_mat := make_cel_mat(Color("#9da465"), 0.14)
+	var stake_mat := make_cel_mat(Color("#69492c"), 0.10)
+	var sprout_mat := make_cel_mat(Color("#73d14d"), 0.24)
+	var melon_sprout_mat := make_cel_mat(Color("#49ba78"), 0.26)
+	var berry_bush_mat := make_cel_mat(Color("#3b8a44"), 0.22)
+	var berry_fruit_mat := make_cel_mat(Color("#e83d55"), 0.34, 0.35)
+	var berry_blossom_mat := make_cel_mat(Color("#fff9eb"), 0.25)
+	var melon_vine_mat := make_cel_mat(Color("#2f7d4d"), 0.22)
+	var melon_fruit_mat := StandardMaterial3D.new()
+	melon_fruit_mat.albedo_color = Color("#4ee397")
+	melon_fruit_mat.emission_enabled = true
+	melon_fruit_mat.emission = Color("#34c97d")
+	melon_fruit_mat.emission_energy_multiplier = 0.48
+	melon_fruit_mat.roughness = 0.30
+	var melon_stripe_mat := make_cel_mat(Color("#dff799"), 0.32, 0.35)
 	var iron_mat := make_cel_mat(Color("#434b57"), 0.25, 0.35)
+
+	var plots: Array[Dictionary] = []
+	var plot_states: Array[String] = []
 
 	# 2x3 raised wooden planter soil beds (6 plots matching system_farming_6plots!)
 	for row in 2:
 		for col_i in 3:
 			var px := (float(col_i) - 1.0) * 1.95
 			var pz := (float(row) - 0.5) * 1.65
+			var plot_node := Node3D.new()
+			plot_node.name = "FarmPlot_%d" % (row * 3 + col_i + 1)
+			plot_node.position = Vector3(px, 0.0, pz)
+			root.add_child(plot_node)
+
 			var border := BoxMesh.new(); border.size = Vector3(1.64, 0.34, 1.30)
-			add_mesh(root, border, timber_mat, Vector3(px, 0.17, pz))
-			var soil := BoxMesh.new(); soil.size = Vector3(1.44, 0.28, 1.10)
-			add_mesh(root, soil, soil_mat, Vector3(px, 0.22, pz))
+			add_mesh(plot_node, border, timber_mat, Vector3(0.0, 0.17, 0.0))
+
+			var soil_m := BoxMesh.new(); soil_m.size = Vector3(1.44, 0.28, 1.10)
+			var soil_mi := add_mesh(plot_node, soil_m, dry_soil_mat, Vector3(0.0, 0.22, 0.0))
+
+			var furrow_mis: Array[MeshInstance3D] = []
 			for f_i in [-0.30, 0.0, 0.30]:
 				var fur := BoxMesh.new(); fur.size = Vector3(1.28, 0.06, 0.13)
-				add_mesh(root, fur, furrow_mat, Vector3(px, 0.37, pz + f_i), Vector3.ZERO, Vector3.ONE, false)
-			if row == 0 and col_i == 0:
-				var leaf := SphereMesh.new(); leaf.radius = 0.12; leaf.height = 0.20
-				add_mesh(root, leaf, sprout_mat, Vector3(px - 0.25, 0.44, pz), Vector3.ZERO, Vector3(1.0, 0.7, 1.0), false)
-				add_mesh(root, leaf, sprout_mat, Vector3(px + 0.25, 0.44, pz + 0.15), Vector3.ZERO, Vector3(0.9, 0.7, 0.9), false)
+				furrow_mis.append(add_mesh(plot_node, fur, dry_furrow_mat, Vector3(0.0, 0.37, f_i), Vector3.ZERO, Vector3.ONE, false))
+
+			# 1. Locked visual (crossed wooden markers + dry grass tufts)
+			var locked_group := Node3D.new()
+			locked_group.name = "LockedVisual"
+			var stake := BoxMesh.new(); stake.size = Vector3(0.72, 0.06, 0.08)
+			add_mesh(locked_group, stake, stake_mat, Vector3(0.0, 0.42, 0.0), Vector3(0, 26, 0), Vector3.ONE, false)
+			add_mesh(locked_group, stake, stake_mat, Vector3(0.0, 0.42, 0.0), Vector3(0, -26, 0), Vector3.ONE, false)
+			var weed_m := CylinderMesh.new(); weed_m.top_radius = 0.02; weed_m.bottom_radius = 0.11; weed_m.height = 0.22; weed_m.radial_segments = 5
+			for wp in [Vector3(-0.42, 0.46, -0.26), Vector3(0.40, 0.45, 0.24)]:
+				add_mesh(locked_group, weed_m, weed_mat, wp, Vector3(8, 0, -6), Vector3.ONE, false)
+			plot_node.add_child(locked_group)
+
+			# 2. Seeded mound visual (dry mounds + wet water beads toggled when watered)
+			var seeded_group := Node3D.new()
+			seeded_group.name = "SeededVisual"
+			var mound_m := SphereMesh.new(); mound_m.radius = 0.11; mound_m.height = 0.14; mound_m.radial_segments = 6; mound_m.rings = 3
+			var seed_offsets := [
+				Vector3(-0.38, 0.38, -0.26), Vector3(0.0, 0.38, -0.26), Vector3(0.38, 0.38, -0.26),
+				Vector3(-0.38, 0.38, 0.26), Vector3(0.0, 0.38, 0.26), Vector3(0.38, 0.38, 0.26)
+			]
+			for sp in seed_offsets:
+				add_mesh(seeded_group, mound_m, mound_mat, sp, Vector3.ZERO, Vector3(1.2, 0.55, 1.0), false)
+			var water_beads := Node3D.new()
+			water_beads.name = "WaterBeads"
+			var bead_m := SphereMesh.new(); bead_m.radius = 0.055; bead_m.height = 0.08; bead_m.radial_segments = 6; bead_m.rings = 3
+			for wp in [Vector3(-0.24, 0.41, 0.0), Vector3(0.24, 0.41, 0.0), Vector3(0.0, 0.42, -0.14), Vector3(0.0, 0.42, 0.16)]:
+				add_mesh(water_beads, bead_m, water_bead_mat, wp, Vector3.ZERO, Vector3(1.1, 0.65, 1.1), false)
+			seeded_group.add_child(water_beads)
+			plot_node.add_child(seeded_group)
+
+			# 3a. Sweet Berry Sprout Visual
+			var sprout_berry := Node3D.new()
+			sprout_berry.name = "SproutBerryVisual"
+			var stem_m := CylinderMesh.new(); stem_m.top_radius = 0.02; stem_m.bottom_radius = 0.03; stem_m.height = 0.22; stem_m.radial_segments = 5
+			var leaf_m := SphereMesh.new(); leaf_m.radius = 0.11; leaf_m.height = 0.14; leaf_m.radial_segments = 6; leaf_m.rings = 4
+			for sp in seed_offsets:
+				var base_p := Vector3(sp.x, 0.46, sp.z)
+				add_mesh(sprout_berry, stem_m, sprout_mat, base_p, Vector3.ZERO, Vector3.ONE, false)
+				add_mesh(sprout_berry, leaf_m, sprout_mat, base_p + Vector3(-0.08, 0.08, 0.0), Vector3(0, 0, 28), Vector3(1.1, 0.45, 0.8), false)
+				add_mesh(sprout_berry, leaf_m, sprout_mat, base_p + Vector3(0.08, 0.09, 0.02), Vector3(0, 0, -28), Vector3(1.1, 0.45, 0.8), false)
+			plot_node.add_child(sprout_berry)
+
+			# 3b. Jade Melon Sprout Visual
+			var sprout_melon := Node3D.new()
+			sprout_melon.name = "SproutMelonVisual"
+			var broad_leaf := SphereMesh.new(); broad_leaf.radius = 0.15; broad_leaf.height = 0.16; broad_leaf.radial_segments = 7; broad_leaf.rings = 4
+			for sp in [Vector3(-0.36, 0.45, -0.18), Vector3(0.36, 0.45, -0.16), Vector3(0.0, 0.46, 0.22)]:
+				add_mesh(sprout_melon, stem_m, melon_sprout_mat, sp, Vector3(0, 0, 12), Vector3(1.2, 1.0, 1.2), false)
+				add_mesh(sprout_melon, broad_leaf, melon_sprout_mat, sp + Vector3(-0.11, 0.09, 0.04), Vector3(14, 0, 22), Vector3(1.2, 0.35, 1.0), false)
+				add_mesh(sprout_melon, broad_leaf, melon_sprout_mat, sp + Vector3(0.11, 0.10, -0.04), Vector3(-12, 0, -22), Vector3(1.2, 0.35, 1.0), false)
+			plot_node.add_child(sprout_melon)
+
+			# 4a. Mature Sweet Berry Bush Visual (lush green clusters + bright crimson berries + white blossoms!)
+			var mature_berry := Node3D.new()
+			mature_berry.name = "MatureBerryVisual"
+			var bush_m := SphereMesh.new(); bush_m.radius = 0.26; bush_m.height = 0.42; bush_m.radial_segments = 8; bush_m.rings = 5
+			var berry_m := SphereMesh.new(); berry_m.radius = 0.075; berry_m.height = 0.14; berry_m.radial_segments = 6; berry_m.rings = 4
+			var blossom_m := SphereMesh.new(); blossom_m.radius = 0.055; blossom_m.height = 0.06; blossom_m.radial_segments = 5; blossom_m.rings = 3
+			var bush_centers := [Vector3(-0.40, 0.56, -0.20), Vector3(0.02, 0.60, 0.02), Vector3(0.42, 0.56, -0.18), Vector3(-0.22, 0.55, 0.26), Vector3(0.30, 0.55, 0.25)]
+			for bc in bush_centers:
+				add_mesh(mature_berry, bush_m, berry_bush_mat, bc, Vector3.ZERO, Vector3(1.15, 0.92, 1.08), true)
+				add_mesh(mature_berry, berry_m, berry_fruit_mat, bc + Vector3(-0.15, 0.07, 0.16), Vector3.ZERO, Vector3.ONE, false)
+				add_mesh(mature_berry, berry_m, berry_fruit_mat, bc + Vector3(0.15, 0.10, 0.12), Vector3.ZERO, Vector3.ONE, false)
+				add_mesh(mature_berry, berry_m, berry_fruit_mat, bc + Vector3(0.02, 0.19, -0.08), Vector3.ZERO, Vector3.ONE, false)
+				add_mesh(mature_berry, blossom_m, berry_blossom_mat, bc + Vector3(-0.08, 0.21, 0.05), Vector3.ZERO, Vector3.ONE, false)
+			plot_node.add_child(mature_berry)
+
+			# 4b. Mature Jade Melon Visual (sprawling vines + 3 glowing emerald-jade ribbed melons!)
+			var mature_melon := Node3D.new()
+			mature_melon.name = "MatureMelonVisual"
+			var vine_leaf_m := SphereMesh.new(); vine_leaf_m.radius = 0.23; vine_leaf_m.height = 0.16; vine_leaf_m.radial_segments = 7; vine_leaf_m.rings = 4
+			var melon_m := SphereMesh.new(); melon_m.radius = 0.23; melon_m.height = 0.42; melon_m.radial_segments = 10; melon_m.rings = 6
+			var rib_m := TorusMesh.new(); rib_m.inner_radius = 0.19; rib_m.outer_radius = 0.245; rib_m.rings = 12; rib_m.ring_segments = 5
+			for vp in [Vector3(-0.46, 0.44, -0.22), Vector3(0.45, 0.44, -0.24), Vector3(-0.36, 0.45, 0.28), Vector3(0.40, 0.45, 0.26), Vector3(0.0, 0.46, -0.30)]:
+				add_mesh(mature_melon, vine_leaf_m, melon_vine_mat, vp, Vector3(8, 0, 10), Vector3(1.25, 0.42, 1.15), false)
+			for mp in [
+				[Vector3(-0.32, 0.56, -0.06), Vector3(12, 18, 8), 0.96],
+				[Vector3(0.28, 0.58, 0.12), Vector3(-10, -24, 6), 1.05],
+				[Vector3(0.06, 0.53, -0.26), Vector3(8, 42, -10), 0.84]
+			]:
+				var mpos: Vector3 = mp[0]
+				var mrot: Vector3 = mp[1]
+				var mscl := float(mp[2])
+				add_mesh(mature_melon, melon_m, melon_fruit_mat, mpos, mrot, Vector3(1.12, 0.94, 1.02) * mscl, true)
+				add_mesh(mature_melon, rib_m, melon_stripe_mat, mpos, mrot + Vector3(90, 0, 0), Vector3(0.95, 0.95, 0.95) * mscl, false)
+				add_mesh(mature_melon, stem_m, melon_vine_mat, mpos + Vector3(0.0, 0.20 * mscl, 0.0), Vector3(15, 0, -18), Vector3(1.3, 0.8, 1.3), false)
+			plot_node.add_child(mature_melon)
+
+			plots.append({
+				"root": plot_node,
+				"soil_mi": soil_mi,
+				"furrow_mis": furrow_mis,
+				"locked": locked_group,
+				"seeded": seeded_group,
+				"water_beads": water_beads,
+				"sprout_berry": sprout_berry,
+				"sprout_melon": sprout_melon,
+				"mature_berry": mature_berry,
+				"mature_melon": mature_melon
+			})
+			plot_states.append("locked")
 
 	# Low rustic timber fence along back & sides (open on plaza-facing east edge!)
 	var post_m := CylinderMesh.new(); post_m.top_radius = 0.07; post_m.bottom_radius = 0.08; post_m.height = 0.78; post_m.radial_segments = 6
@@ -1385,7 +1521,93 @@ static func create_farm_garden_reserve() -> Node3D:
 	col.position = Vector3(0.0, 0.4, 0.1)
 	nav_block.add_child(col)
 	root.add_child(nav_block)
-	return root
+
+	return {
+		"root": root,
+		"plots": plots,
+		"plot_states": plot_states,
+		"materials": {
+			"locked_soil": locked_soil_mat,
+			"locked_furrow": locked_furrow_mat,
+			"dry_soil": dry_soil_mat,
+			"dry_furrow": dry_furrow_mat,
+			"wet_soil": wet_soil_mat,
+			"wet_furrow": wet_furrow_mat
+		}
+	}
+
+
+static func update_farm_garden_visuals(farm_rig: Dictionary, farm_plots: Array, unlocked_count: int) -> void:
+	if farm_rig.is_empty():
+		return
+	var plots_vis: Array = farm_rig.get("plots", [])
+	var mats: Dictionary = farm_rig.get("materials", {})
+	var states: Array = farm_rig.get("plot_states", [])
+	while states.size() < plots_vis.size():
+		states.append("locked")
+
+	for idx in plots_vis.size():
+		var pv: Dictionary = plots_vis[idx]
+		var unlocked := idx < unlocked_count
+		var data: Dictionary = farm_plots[idx] if idx < farm_plots.size() else {}
+		var sid := String(data.get("seed_id", ""))
+		var days_grown := int(data.get("days_grown", 0))
+		var watered := bool(data.get("watered_today", false))
+		var ready := bool(data.get("ready", false))
+
+		var soil_mi: MeshInstance3D = pv["soil_mi"]
+		var furrow_mis: Array = pv["furrow_mis"]
+		(pv["locked"] as Node3D).visible = false
+		(pv["seeded"] as Node3D).visible = false
+		(pv["water_beads"] as Node3D).visible = false
+		(pv["sprout_berry"] as Node3D).visible = false
+		(pv["sprout_melon"] as Node3D).visible = false
+		(pv["mature_berry"] as Node3D).visible = false
+		(pv["mature_melon"] as Node3D).visible = false
+
+		var soil_mat: Material = mats["dry_soil"]
+		var fur_mat: Material = mats["dry_furrow"]
+		var st_label := "empty"
+
+		if not unlocked:
+			soil_mat = mats["locked_soil"]
+			fur_mat = mats["locked_furrow"]
+			(pv["locked"] as Node3D).visible = true
+			st_label = "locked"
+		elif sid == "":
+			soil_mat = mats["dry_soil"]
+			fur_mat = mats["dry_furrow"]
+			st_label = "empty"
+		elif ready:
+			soil_mat = mats["wet_soil"] if watered else mats["dry_soil"]
+			fur_mat = mats["wet_furrow"] if watered else mats["dry_furrow"]
+			if sid == "jade_melon_seed":
+				(pv["mature_melon"] as Node3D).visible = true
+				st_label = "mature_melon"
+			else:
+				(pv["mature_berry"] as Node3D).visible = true
+				st_label = "mature_berry"
+		else:
+			if watered:
+				soil_mat = mats["wet_soil"]
+				fur_mat = mats["wet_furrow"]
+			if days_grown >= 1:
+				if sid == "jade_melon_seed":
+					(pv["sprout_melon"] as Node3D).visible = true
+					st_label = "sprout_melon"
+				else:
+					(pv["sprout_berry"] as Node3D).visible = true
+					st_label = "sprout_berry"
+			else:
+				(pv["seeded"] as Node3D).visible = true
+				(pv["water_beads"] as Node3D).visible = watered
+				st_label = "wet_soil" if watered else "seeded_dry"
+
+		soil_mi.material_override = soil_mat
+		for fmi in furrow_mis:
+			(fmi as MeshInstance3D).material_override = fur_mat
+		states[idx] = st_label
+	farm_rig["plot_states"] = states
 
 
 static func create_plaza_bench() -> Node3D:

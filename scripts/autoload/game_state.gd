@@ -14,6 +14,9 @@ signal talents_changed
 signal time_changed
 signal weapon_changed(slot: int)
 signal elements_changed
+signal farm_changed
+signal pet_changed
+signal social_changed
 signal toast_requested(title: String, subtitle: String, accent: Color)
 signal pickup_notified(item_id: String, count: int)
 signal alert_tutorial_triggered
@@ -21,6 +24,45 @@ signal alert_tutorial_triggered
 const ContentLoader := preload("res://scripts/autoload/content_loader.gd")
 const SAVE_PATH := "user://elvia_arpg_save.json"
 const SAVE_VERSION := 2
+const UNGIFTABLE_CATEGORIES := ["key_item", "quest_item", "element_gem"]
+const PIE_RECIPE_BERRIES := 3
+const PIE_RECIPE_GOLD := 6
+const PET_WIND_FOX_ID := "pet_wind_fox"
+
+const ALL_TOWN_NPC_IDS := ["erin", "barton", "mira", "lilian", "selena", "freya"]
+
+const NPC_CHAT_LINES := {
+	"erin": [
+		"今天镇上的风很轻，公告板上的委托也井井有条。谢谢你一直帮忙照顾大家！",
+		"南北两座木石拱桥修好后，大家过溪方便多了，傍晚去篝火边坐坐吧。",
+		"伊尔薇亚虽然不大，但每个人都在用心经营着自己的小日子呢。"
+	],
+	"barton": [
+		"叮当——听见这声清脆的回响了吗？火候刚好，你武器要是有磨损尽管拿来！",
+		"溪水就在工坊门口，淬出来的剑刃比别处更韧更亮。",
+		"风克木、木克水……赛琳娜那丫头的灵脉理论，打起铁来还真派上用场！"
+	],
+	"mira": [
+		"遮阳伞下的茶桌刚擦干净，冒险累了随时来歇歇脚，热花茶管够哦。",
+		"莉莉安今早送来的莓果派香味飘满整条巷子，客人们都赞不绝口呢！",
+		"夜晚的篝火炖锅最暖胃了，睡饱觉明天才有力气继续探险。"
+	],
+	"lilian": [
+		"暖阳农园的土可松软啦！每天记得浇水，睡一觉就能看见小嫩芽蹿高一截。",
+		"甜莓派刚出炉时外壳酥脆、内馅酸甜，是我最拿手的招牌点心哦。",
+		"风车转起来的时候，听着扇叶沙沙的风声，连揉面团都更有干劲了！"
+	],
+	"selena": [
+		"古石井的水纹今天泛起很轻的青碧涟漪，说明风之灵脉趋于平稳了。",
+		"别看我总埋头记笔记，你每次带回来的野外样本对我来说都珍贵极了。",
+		"如果有空，我很想听听你在草甸和林间遇到的各种元素异象。"
+	],
+	"freya": [
+		"风铃狐鼻子可灵了，草丛里藏着的战利品和甜莓都逃不过它的小耳朵！",
+		"多摸摸它、喂点甜莓宠物饼干，亲密度上来后跑得比风还快呢。",
+		"你的步法和拉弓越来越稳了，改天咱俩真得在草甸上比试比试箭术！"
+	]
+}
 
 const NPC_ID_ALIASES := {
 	"mayor": "erin",
@@ -40,6 +82,11 @@ const BASE_NPC_DB := {
 		"name": "镇长 艾琳",
 		"title": "伊尔薇亚镇长",
 		"romanceable": false,
+		"gift_preferences": {
+			"loved": ["sweet_berry_pie", "jade_melon"],
+			"liked": ["berry", "wind_feather", "sweet_berry_seed"],
+			"disliked": ["slime_gel", "bee_stinger"]
+		},
 		"default_greeting": "欢迎来到伊尔薇亚，年轻的旅人！暖阳草甸上的风今天格外柔和呢。"
 	},
 	"barton": {
@@ -47,6 +94,11 @@ const BASE_NPC_DB := {
 		"name": "铁匠 巴顿",
 		"title": "蓝瓦铁匠铺 & 杂货铺",
 		"romanceable": false,
+		"gift_preferences": {
+			"loved": ["bee_crystal", "wind_crystal_shard"],
+			"liked": ["ore_chunk", "wood_branch", "thorn_vine"],
+			"disliked": ["slime_gel"]
+		},
 		"default_greeting": "想打造武器还是来点红药水？只要材料带齐，老头子我随时开炉！"
 	},
 	"mira": {
@@ -54,6 +106,11 @@ const BASE_NPC_DB := {
 		"name": "旅馆老板 米拉",
 		"title": "绿瓦温馨旅馆",
 		"romanceable": false,
+		"gift_preferences": {
+			"loved": ["sweet_berry_pie", "berry"],
+			"liked": ["jade_melon", "red_potion", "pet_treat_berry"],
+			"disliked": ["slime_gel", "ore_chunk"]
+		},
 		"default_greeting": "走累了就在广场中央的篝火旁休息吧，睡到明天清晨 07:00 就能彻底恢复精神！"
 	}
 }
@@ -439,11 +496,14 @@ var active_quests: Dictionary = {}
 var completed_quests: Dictionary = {}
 var available_quests: Dictionary = {} # Prerequisite-unlocked story/side quests awaiting NPC pickup
 
-# Reserved Stage-2 interfaces (Affection, World Flags, 6-Plot Farm, Pet Companions)
+# Stage-2 persistent states (Affection, Daily Social, World Flags, 6-Plot Farm, Pet Companions)
 var npc_affection: Dictionary = {}
+var daily_social: Dictionary = {"day": 1, "talked": {}, "gifted": {}}
 var world_flags: Dictionary = {}
 var farm_plots: Array[Dictionary] = []
-var pets_state: Dictionary = {"owned": [], "active_pet": "", "affection": {}}
+var pets_state: Dictionary = {"owned": [], "active_pet": "", "affection": {}, "deployed": true, "well_fox_feeds": 0, "petted_day": 0}
+var move_speed_buff_timer: float = 0.0
+var move_speed_buff_pct: float = 0.0
 
 # Day & Time (Default: Day 1, 15:30 sunny afternoon)
 var day: int = 1
@@ -500,6 +560,13 @@ func _process(delta: float) -> void:
 		if skill_cooldowns[k] > 0.0:
 			skill_cooldowns[k] = maxf(0.0, skill_cooldowns[k] - delta)
 
+	# Tick food move speed buff (e.g. Sweet Berry Pie)
+	if move_speed_buff_timer > 0.0:
+		move_speed_buff_timer = maxf(0.0, move_speed_buff_timer - delta)
+		if move_speed_buff_timer <= 0.0 and move_speed_buff_pct > 0.0:
+			move_speed_buff_pct = 0.0
+			stats_changed.emit()
+
 	# Passive gentle MP regeneration
 	var max_m := get_max_mp()
 	if mp < max_m:
@@ -510,7 +577,7 @@ func _process(delta: float) -> void:
 		time_hours += (delta * 1.5) / 60.0
 		if time_hours >= 24.0:
 			time_hours -= 24.0
-			day += 1
+			advance_day_rollover(true)
 		time_changed.emit()
 
 
@@ -535,9 +602,12 @@ func reset_new_game() -> void:
 	npc_affection.clear()
 	world_flags.clear()
 	_init_farm_plots()
-	pets_state = {"owned": [], "active_pet": "", "affection": {}}
+	pets_state = {"owned": [], "active_pet": "", "affection": {}, "deployed": true, "well_fox_feeds": 0, "petted_day": 0}
+	move_speed_buff_timer = 0.0
+	move_speed_buff_pct = 0.0
 
 	day = 1
+	daily_social = {"day": day, "talked": {}, "gifted": {}}
 	time_hours = 15.5
 	alert_tutorial_shown = false
 	active_aggro_count = 0
@@ -556,6 +626,9 @@ func reset_new_game() -> void:
 	talents_changed.emit()
 	weapon_changed.emit(active_slot)
 	elements_changed.emit()
+	farm_changed.emit()
+	pet_changed.emit()
+	social_changed.emit()
 	time_changed.emit()
 
 
@@ -712,7 +785,10 @@ func get_exp_to_next() -> int:
 
 
 func get_move_speed_mult() -> float:
-	return 1.12 if has_talent("swift_wind") else 1.0
+	var base := 1.12 if has_talent("swift_wind") else 1.0
+	if move_speed_buff_timer > 0.0 and move_speed_buff_pct > 0.0:
+		base *= (1.0 + move_speed_buff_pct)
+	return base
 
 
 func get_draw_move_penalty() -> float:
@@ -727,8 +803,22 @@ func get_drop_rate_bonus() -> float:
 	return 0.20 if has_talent("treasure_sense") else 0.0
 
 
+func get_pet_pickup_bonus() -> float:
+	if not is_pet_deployed():
+		return 0.0
+	var aff := get_pet_affection(PET_WIND_FOX_ID)
+	return 2.2 + minf(1.5, float(aff) * 0.015)
+
+
+func get_pet_fetch_radius() -> float:
+	if not is_pet_deployed():
+		return 0.0
+	var aff := get_pet_affection(PET_WIND_FOX_ID)
+	return 9.5 + minf(3.0, float(aff) * 0.03)
+
+
 func get_pickup_radius() -> float:
-	return 3.5 * (1.40 if has_talent("treasure_sense") else 1.0)
+	return 3.5 * (1.40 if has_talent("treasure_sense") else 1.0) + get_pet_pickup_bonus()
 
 
 func get_commission_mult() -> float:
@@ -899,12 +989,23 @@ func use_consumable_item(item_id: String) -> bool:
 	var info: Dictionary = ITEM_DB.get(item_id, {})
 	var eff: Dictionary = info.get("effect", {})
 	var heal_amt := float(eff.get("heal_hp", 0.0))
-	if heal_amt <= 0.0:
+	var spd_pct := float(eff.get("buff_move_speed_pct", 0.0))
+	if heal_amt <= 0.0 and spd_pct <= 0.0:
 		return false
 	remove_item(item_id, 1)
-	heal_hp(heal_amt)
+	if heal_amt > 0.0:
+		heal_hp(heal_amt)
+	var sub_parts: Array[String] = []
+	if heal_amt > 0.0:
+		sub_parts.append("恢复了 %d 点生命值" % roundi(heal_amt))
+	if spd_pct > 0.0:
+		var dur := float(eff.get("duration_sec", 180.0))
+		move_speed_buff_pct = spd_pct / 100.0
+		move_speed_buff_timer = maxf(move_speed_buff_timer, dur)
+		sub_parts.append("移速 +%.0f%%（%ds）" % [spd_pct, roundi(dur)])
+		stats_changed.emit()
 	AudioSynth.play_heal()
-	toast_requested.emit("食用%s" % String(info.get("name", item_id)), "恢复了 %d 点生命值" % roundi(heal_amt), Color(0.95, 0.58, 0.52))
+	toast_requested.emit("食用%s" % String(info.get("name", item_id)), " ｜ ".join(sub_parts), Color(0.95, 0.58, 0.52))
 	return true
 
 
@@ -946,17 +1047,161 @@ func add_xp(amount: int) -> void:
 	stats_changed.emit()
 
 
-# --- Reserved Stage-2 Data Interfaces (Affection, Flags, Farm, Pets) ---
+# --- Stage-2 Systems: Affection, Daily Social & Gifting, 6-Plot Farming, and Pet Companion ---
 func add_affection(raw_npc_id: String, delta: int) -> void:
 	if delta == 0:
 		return
 	var cid := canonical_npc_id(raw_npc_id)
 	npc_affection[cid] = maxi(0, int(npc_affection.get(cid, 0)) + delta)
+	social_changed.emit()
 	stats_changed.emit()
 
 
 func get_affection(raw_npc_id: String) -> int:
 	return int(npc_affection.get(canonical_npc_id(raw_npc_id), 0))
+
+
+func get_affection_rank(raw_npc_id: String) -> String:
+	var aff := get_affection(raw_npc_id)
+	var rom := is_npc_romanceable(raw_npc_id)
+	if aff >= 100:
+		return "心意相通" if rom else "挚交信赖"
+	if aff >= 50:
+		return "亲密挚友"
+	if aff >= 20:
+		return "熟稔伙伴"
+	return "初识"
+
+
+func is_npc_romanceable(raw_npc_id: String) -> bool:
+	var info := get_npc_info(raw_npc_id)
+	return bool(info.get("romanceable", false))
+
+
+func _ensure_daily_social_day() -> void:
+	if typeof(daily_social) != TYPE_DICTIONARY:
+		daily_social = {"day": day, "talked": {}, "gifted": {}}
+	if int(daily_social.get("day", -1)) != day:
+		daily_social = {"day": day, "talked": {}, "gifted": {}}
+	if typeof(daily_social.get("talked", null)) != TYPE_DICTIONARY:
+		daily_social["talked"] = {}
+	if typeof(daily_social.get("gifted", null)) != TYPE_DICTIONARY:
+		daily_social["gifted"] = {}
+
+
+func _reset_daily_social() -> void:
+	daily_social = {"day": day, "talked": {}, "gifted": {}}
+
+
+func can_chat_npc_today(raw_npc_id: String) -> bool:
+	_ensure_daily_social_day()
+	var cid := canonical_npc_id(raw_npc_id)
+	return not bool((daily_social["talked"] as Dictionary).get(cid, false))
+
+
+func can_gift_npc_today(raw_npc_id: String) -> bool:
+	_ensure_daily_social_day()
+	var cid := canonical_npc_id(raw_npc_id)
+	return not bool((daily_social["gifted"] as Dictionary).get(cid, false))
+
+
+func is_item_giftable(item_id: String) -> bool:
+	if not ITEM_DB.has(item_id):
+		return false
+	var info: Dictionary = ITEM_DB[item_id]
+	var raw_cat := String(info.get("raw_category", "material"))
+	return not UNGIFTABLE_CATEGORIES.has(raw_cat)
+
+
+func get_giftable_inventory_items() -> Array[String]:
+	var out: Array[String] = []
+	for iid_v in inventory.keys():
+		var iid := String(iid_v)
+		if get_item_count(iid) > 0 and is_item_giftable(iid):
+			out.append(iid)
+	out.sort()
+	return out
+
+
+func evaluate_npc_gift(raw_npc_id: String, item_id: String) -> Dictionary:
+	var info := get_npc_info(raw_npc_id)
+	var prefs: Dictionary = info.get("gift_preferences", {}) if typeof(info.get("gift_preferences", null)) == TYPE_DICTIONARY else {}
+	var loved: Array = prefs.get("loved", []) if typeof(prefs.get("loved", null)) == TYPE_ARRAY else []
+	var liked: Array = prefs.get("liked", []) if typeof(prefs.get("liked", null)) == TYPE_ARRAY else []
+	var disliked: Array = prefs.get("disliked", []) if typeof(prefs.get("disliked", null)) == TYPE_ARRAY else []
+	if loved.has(item_id):
+		return {"tier": "loved", "delta": 20, "label": "最爱"}
+	if liked.has(item_id):
+		return {"tier": "liked", "delta": 10, "label": "喜欢"}
+	if disliked.has(item_id):
+		return {"tier": "disliked", "delta": -5, "label": "不喜欢"}
+	return {"tier": "neutral", "delta": 5, "label": "普通"}
+
+
+func chat_with_npc(raw_npc_id: String) -> Dictionary:
+	_ensure_daily_social_day()
+	var cid := canonical_npc_id(raw_npc_id)
+	if not NPC_DB.has(cid):
+		return {"ok": false, "reason": "unknown_npc", "delta": 0, "line": ""}
+	var lines: Array = NPC_CHAT_LINES.get(cid, [String(get_npc_info(cid).get("default_greeting", "你好呀！"))])
+	var line := String(lines[(day + get_affection(cid)) % maxi(1, lines.size())])
+	if not can_chat_npc_today(cid):
+		return {"ok": false, "reason": "already_talked", "delta": 0, "affection": get_affection(cid), "line": line}
+	(daily_social["talked"] as Dictionary)[cid] = true
+	add_affection(cid, 5)
+	AudioSynth.play_pickup()
+	var dname := get_npc_display_name(cid)
+	toast_requested.emit("与 %s 闲聊" % dname, "好感度 +5（当前 ♡ %d）" % get_affection(cid), Color(0.95, 0.72, 0.78))
+	return {"ok": true, "delta": 5, "affection": get_affection(cid), "line": line}
+
+
+func give_gift_to_npc(raw_npc_id: String, item_id: String) -> Dictionary:
+	_ensure_daily_social_day()
+	var cid := canonical_npc_id(raw_npc_id)
+	if not NPC_DB.has(cid):
+		return {"ok": false, "reason": "unknown_npc", "delta": 0, "line": ""}
+	if not is_item_giftable(item_id):
+		toast_requested.emit("不可赠送关键道具", "关键物品、任务物品与元素灵石受保护，无法作为礼物送出", Color(0.95, 0.48, 0.40))
+		return {"ok": false, "reason": "ungiftable_item", "delta": 0, "affection": get_affection(cid), "line": ""}
+	if not can_gift_npc_today(cid):
+		return {"ok": false, "reason": "already_gifted", "delta": 0, "affection": get_affection(cid), "line": ""}
+	if get_item_count(item_id) < 1:
+		return {"ok": false, "reason": "missing_item", "delta": 0, "affection": get_affection(cid), "line": ""}
+
+	var eval_res := evaluate_npc_gift(cid, item_id)
+	var tier := String(eval_res["tier"])
+	var delta := int(eval_res["delta"])
+	var tier_label := String(eval_res["label"])
+	var item_name := String(ITEM_DB[item_id].get("name", item_id))
+	var dname := get_npc_display_name(cid)
+
+	remove_item(item_id, 1)
+	(daily_social["gifted"] as Dictionary)[cid] = true
+	add_affection(cid, delta)
+
+	var reaction := ""
+	var toast_col := Color(0.95, 0.76, 0.62)
+	match tier:
+		"loved":
+			reaction = "天哪，竟然是「%s」？！这正是我最喜欢的，太谢谢你了！" % item_name
+			toast_col = Color(1.0, 0.80, 0.45)
+			AudioSynth.play_level_up()
+		"liked":
+			reaction = "「%s」真不错呀，我会好好收下的，谢谢你的心意！" % item_name
+			toast_col = Color(0.74, 0.94, 0.62)
+			AudioSynth.play_pickup()
+		"disliked":
+			reaction = "呃……「%s」我平时不太习惯收呢，不过还是谢啦。" % item_name
+			toast_col = Color(0.84, 0.62, 0.56)
+			AudioSynth.play_ui_click()
+		_:
+			reaction = "送我「%s」吗？真客气，收下啦！" % item_name
+			toast_col = Color(0.90, 0.86, 0.68)
+			AudioSynth.play_pickup()
+
+	var sign_txt := "+%d" % delta if delta >= 0 else "%d" % delta
+	toast_requested.emit("赠礼：%s → %s（%s）" % [item_name, dname, tier_label], "好感度 %s（当前 ♡ %d）" % [sign_txt, get_affection(cid)], toast_col)
+	return {"ok": true, "tier": tier, "label": tier_label, "delta": delta, "affection": get_affection(cid), "line": reaction}
 
 
 func unlock_flag(flag_id: String) -> void:
@@ -969,15 +1214,334 @@ func has_flag(flag_id: String) -> bool:
 	return bool(world_flags.get(flag_id, false))
 
 
+func _normalize_pets_state() -> void:
+	if typeof(pets_state) != TYPE_DICTIONARY:
+		pets_state = {}
+	if typeof(pets_state.get("owned", null)) != TYPE_ARRAY:
+		pets_state["owned"] = []
+	if typeof(pets_state.get("affection", null)) != TYPE_DICTIONARY:
+		pets_state["affection"] = {}
+	if not pets_state.has("active_pet"):
+		pets_state["active_pet"] = ""
+	if not pets_state.has("deployed"):
+		pets_state["deployed"] = true
+	if not pets_state.has("well_fox_feeds"):
+		pets_state["well_fox_feeds"] = 2 if (pets_state["owned"] as Array).has(PET_WIND_FOX_ID) else 0
+	if not pets_state.has("petted_day"):
+		pets_state["petted_day"] = 0
+	if (pets_state["owned"] as Array).has(PET_WIND_FOX_ID):
+		pets_state["well_fox_feeds"] = maxi(2, int(pets_state["well_fox_feeds"]))
+		if String(pets_state.get("active_pet", "")) == "":
+			pets_state["active_pet"] = PET_WIND_FOX_ID
+
+
+func has_pet(pet_id: String = PET_WIND_FOX_ID) -> bool:
+	_normalize_pets_state()
+	return (pets_state["owned"] as Array).has(pet_id)
+
+
+func is_pet_deployed() -> bool:
+	_normalize_pets_state()
+	return has_pet(PET_WIND_FOX_ID) and bool(pets_state.get("deployed", true)) and String(pets_state.get("active_pet", "")) == PET_WIND_FOX_ID
+
+
+func set_pet_deployed(deployed: bool) -> bool:
+	if not has_pet(PET_WIND_FOX_ID):
+		return false
+	_normalize_pets_state()
+	pets_state["deployed"] = deployed
+	if deployed:
+		pets_state["active_pet"] = PET_WIND_FOX_ID
+		toast_requested.emit("幼年风铃狐已出战", "随行拾取半径提升至 %.1f 米，并会主动叼回掉落物！" % get_pickup_radius(), Color(0.58, 0.94, 0.84))
+	else:
+		toast_requested.emit("幼年风铃狐已休息", "小家伙回营地打盹去了，可随时重新召唤出战", Color(0.84, 0.82, 0.72))
+	pet_changed.emit()
+	stats_changed.emit()
+	return true
+
+
+func get_well_fox_feeds() -> int:
+	_normalize_pets_state()
+	return int(pets_state.get("well_fox_feeds", 0))
+
+
+func get_pet_affection(pet_id: String = PET_WIND_FOX_ID) -> int:
+	_normalize_pets_state()
+	return int((pets_state["affection"] as Dictionary).get(pet_id, 0))
+
+
+func add_pet_affection(delta: int, pet_id: String = PET_WIND_FOX_ID) -> int:
+	_normalize_pets_state()
+	var aff_map: Dictionary = pets_state["affection"]
+	var next_val := maxi(0, int(aff_map.get(pet_id, 0)) + delta)
+	aff_map[pet_id] = next_val
+	pet_changed.emit()
+	stats_changed.emit()
+	return next_val
+
+
+func can_pet_companion_today() -> bool:
+	if not has_pet(PET_WIND_FOX_ID):
+		return false
+	_normalize_pets_state()
+	return int(pets_state.get("petted_day", 0)) != day
+
+
+func pet_companion_daily() -> bool:
+	if not has_pet(PET_WIND_FOX_ID):
+		return false
+	if not can_pet_companion_today():
+		toast_requested.emit("今日已经抚摸过啦", "明天清晨再来挠挠风铃狐的下巴吧", Color(0.84, 0.82, 0.72))
+		return false
+	pets_state["petted_day"] = day
+	var next_aff := add_pet_affection(5, PET_WIND_FOX_ID)
+	AudioSynth.play_heal()
+	toast_requested.emit("抚摸了幼年风铃狐", "风铃清脆作响！亲密度 +5（当前 %d）" % next_aff, Color(0.62, 0.95, 0.85))
+	return true
+
+
+func feed_pet_treat() -> bool:
+	if not has_pet(PET_WIND_FOX_ID):
+		return false
+	if get_item_count("pet_treat_berry") < 1:
+		toast_requested.emit("没有甜莓宠物饼干", "可在芙蕾雅处或 [C] 伙伴面板购买（18 金币）", Color(0.95, 0.52, 0.42))
+		return false
+	remove_item("pet_treat_berry", 1)
+	var next_aff := add_pet_affection(15, PET_WIND_FOX_ID)
+	AudioSynth.play_heal()
+	toast_requested.emit("投喂了甜莓宠物饼干", "风铃狐开心得直转圈！亲密度 +15（当前 %d）" % next_aff, Color(0.98, 0.82, 0.48))
+	return true
+
+
+func buy_pet_treat(qty: int = 1) -> bool:
+	var n := maxi(1, qty)
+	var price := int(ITEM_DB.get("pet_treat_berry", {"buy_price": 18}).get("buy_price", 18))
+	if price <= 0:
+		price = 18
+	var total := price * n
+	if not spend_gold(total):
+		toast_requested.emit("金币不足", "购买甜莓宠物饼干 ×%d 需要 %d 金币" % [n, total], Color(0.95, 0.50, 0.40))
+		return false
+	add_item("pet_treat_berry", n, true)
+	AudioSynth.play_coin()
+	toast_requested.emit("购买成功：甜莓宠物饼干 ×%d" % n, "花费 %d 金币，可立即投喂提升宠物亲密度 +15" % total, Color(0.95, 0.84, 0.52))
+	return true
+
+
+func feed_well_fox() -> Dictionary:
+	_normalize_pets_state()
+	if has_pet(PET_WIND_FOX_ID):
+		return {"ok": false, "reason": "already_adopted", "feeds": 2, "adopted": true}
+	if get_item_count("berry") < 1:
+		toast_requested.emit("缺少林间甜莓", "需要 1 颗林间甜莓来安抚古石井旁的幼年风铃狐", Color(0.95, 0.52, 0.42))
+		return {"ok": false, "reason": "no_berry", "feeds": get_well_fox_feeds(), "adopted": false}
+
+	remove_item("berry", 1)
+	var feeds := mini(2, get_well_fox_feeds() + 1)
+	pets_state["well_fox_feeds"] = feeds
+	# Sync ch1_well_companion if active (berries are already consumed here — never double-consumed on turn-in!)
+	notify_quest_event("pet_feed", PET_WIND_FOX_ID, 1)
+
+	if feeds >= 2:
+		unlock_pet(PET_WIND_FOX_ID)
+		pets_state["deployed"] = true
+		unlock_flag("system_pets")
+		unlock_flag(PET_WIND_FOX_ID)
+		AudioSynth.play_level_up()
+		toast_requested.emit(
+			"收养成功：幼年风铃狐！",
+			"它将随你上下拱桥，扩大拾取范围至 %.1f 米并主动叼回掉落物！" % get_pickup_radius(),
+			Color(0.55, 0.96, 0.86)
+		)
+		pet_changed.emit()
+		stats_changed.emit()
+		return {"ok": true, "feeds": feeds, "adopted": true}
+
+	AudioSynth.play_pickup()
+	toast_requested.emit("喂食幼年风铃狐 (1/2)", "小家伙蹭了蹭你的指尖！再喂 1 颗林间甜莓就能收养它", Color(0.95, 0.78, 0.52))
+	pet_changed.emit()
+	return {"ok": true, "feeds": feeds, "adopted": false}
+
+
 func unlock_pet(pet_id: String) -> void:
 	if pet_id == "":
 		return
+	_normalize_pets_state()
 	var owned: Array = pets_state.get("owned", [])
 	if not owned.has(pet_id):
 		owned.append(pet_id)
 		pets_state["owned"] = owned
 	if String(pets_state.get("active_pet", "")) == "":
 		pets_state["active_pet"] = pet_id
+	if pet_id == PET_WIND_FOX_ID:
+		pets_state["well_fox_feeds"] = maxi(2, int(pets_state.get("well_fox_feeds", 0)))
+		if not (pets_state["affection"] as Dictionary).has(pet_id):
+			(pets_state["affection"] as Dictionary)[pet_id] = 0
+	pet_changed.emit()
+	stats_changed.emit()
+
+
+# --- 6-Plot Farming System (1 Trial Plot at Start -> All 6 After ch1_mill_reopen) ---
+func get_unlocked_farm_plot_count() -> int:
+	if completed_quests.has("ch1_mill_reopen") or has_flag("system_farming_6plots"):
+		return 6
+	return 1
+
+
+func is_farm_plot_unlocked(plot_idx: int) -> bool:
+	return plot_idx >= 0 and plot_idx < farm_plots.size() and plot_idx < get_unlocked_farm_plot_count()
+
+
+func get_seed_grow_days(seed_id: String) -> int:
+	var info: Dictionary = ITEM_DB.get(seed_id, {})
+	var eff: Dictionary = info.get("effect", {}) if typeof(info.get("effect", null)) == TYPE_DICTIONARY else {}
+	return maxi(1, int(eff.get("grow_days", 2)))
+
+
+func get_ready_farm_plot_count() -> int:
+	var n := 0
+	var limit := mini(farm_plots.size(), get_unlocked_farm_plot_count())
+	for i in limit:
+		var p: Dictionary = farm_plots[i]
+		if String(p.get("seed_id", "")) != "" and bool(p.get("ready", false)):
+			n += 1
+	return n
+
+
+func plant_farm_plot(plot_idx: int, seed_id: String) -> bool:
+	if not is_farm_plot_unlocked(plot_idx):
+		toast_requested.emit("菜畦尚未解锁", "完成主线《停转的暖橙风车》后即可解锁全部 6 块农园菜畦", Color(0.95, 0.56, 0.42))
+		return false
+	var plot: Dictionary = farm_plots[plot_idx]
+	if String(plot.get("seed_id", "")) != "":
+		toast_requested.emit("该菜畦已播种", "请先等待成熟并收获后再重新播种", Color(0.86, 0.78, 0.55))
+		return false
+	if not ITEM_DB.has(seed_id) or String(ITEM_DB[seed_id].get("raw_category", "")) != "seed":
+		return false
+	if get_item_count(seed_id) < 1:
+		var sname := String(ITEM_DB[seed_id].get("name", seed_id))
+		toast_requested.emit("缺少%s" % sname, "可在磨坊主莉莉安的种子铺购买", Color(0.95, 0.52, 0.42))
+		return false
+	remove_item(seed_id, 1)
+	plot["seed_id"] = seed_id
+	plot["days_grown"] = 0
+	plot["watered_today"] = false
+	plot["ready"] = false
+	AudioSynth.play_pickup()
+	var seed_name := String(ITEM_DB[seed_id].get("name", seed_id))
+	toast_requested.emit("已在 %d 号田播下%s" % [plot_idx + 1, seed_name], "记得浇水，浇水 %d 个清晨即可丰收！" % get_seed_grow_days(seed_id), Color(0.68, 0.92, 0.54))
+	farm_changed.emit()
+	return true
+
+
+func water_farm_plot(plot_idx: int, silent: bool = false) -> bool:
+	if not is_farm_plot_unlocked(plot_idx):
+		return false
+	var plot: Dictionary = farm_plots[plot_idx]
+	var sid := String(plot.get("seed_id", ""))
+	if sid == "" or bool(plot.get("ready", false)) or bool(plot.get("watered_today", false)):
+		return false
+	plot["watered_today"] = true
+	unlock_flag("farm_watered_" + sid)
+	notify_quest_event("farm_plant", sid, 1)
+	if not silent:
+		AudioSynth.play_heal()
+		toast_requested.emit("已为 %d 号田浇水" % (plot_idx + 1), "土壤变得湿润松软，明天清晨将会长大一截！", Color(0.46, 0.84, 0.96))
+	farm_changed.emit()
+	return true
+
+
+func water_all_farm_plots() -> int:
+	var count := 0
+	var limit := mini(farm_plots.size(), get_unlocked_farm_plot_count())
+	for i in limit:
+		if water_farm_plot(i, true):
+			count += 1
+	if count > 0:
+		AudioSynth.play_heal()
+		toast_requested.emit("一键浇水完成", "已为 %d 块菜畦浇透清水，明日清晨即可生长！" % count, Color(0.46, 0.84, 0.96))
+	else:
+		toast_requested.emit("暂无待浇水菜畦", "所有已播种菜畦今日均已浇水或已成熟", Color(0.80, 0.82, 0.74))
+	return count
+
+
+func harvest_farm_plot(plot_idx: int, silent: bool = false) -> Dictionary:
+	if not is_farm_plot_unlocked(plot_idx):
+		return {"ok": false, "crop_id": "", "count": 0}
+	var plot: Dictionary = farm_plots[plot_idx]
+	var sid := String(plot.get("seed_id", ""))
+	if sid == "" or not bool(plot.get("ready", false)):
+		return {"ok": false, "crop_id": "", "count": 0}
+	var seed_info: Dictionary = ITEM_DB.get(sid, {})
+	var eff: Dictionary = seed_info.get("effect", {}) if typeof(seed_info.get("effect", null)) == TYPE_DICTIONARY else {}
+	var crop_id := String(eff.get("crop_id", "berry"))
+	var y_min := maxi(1, int(eff.get("yield_min", 1)))
+	var y_max := maxi(y_min, int(eff.get("yield_max", y_min)))
+	var qty := randi_range(y_min, y_max)
+
+	plot["seed_id"] = ""
+	plot["days_grown"] = 0
+	plot["watered_today"] = false
+	plot["ready"] = false
+
+	add_item(crop_id, qty, true)
+	if not silent:
+		AudioSynth.play_coin()
+		var cname := String(ITEM_DB.get(crop_id, {"name": crop_id}).get("name", crop_id))
+		toast_requested.emit("%d 号田丰收啦！" % (plot_idx + 1), "收获了 %s ×%d" % [cname, qty], Color(0.76, 0.96, 0.48))
+	farm_changed.emit()
+	return {"ok": true, "crop_id": crop_id, "count": qty}
+
+
+func harvest_all_farm_plots() -> int:
+	var harvested_plots := 0
+	var summary_counts: Dictionary = {}
+	var limit := mini(farm_plots.size(), get_unlocked_farm_plot_count())
+	for i in limit:
+		var res := harvest_farm_plot(i, true)
+		if bool(res["ok"]):
+			harvested_plots += 1
+			var cid := String(res["crop_id"])
+			summary_counts[cid] = int(summary_counts.get(cid, 0)) + int(res["count"])
+	if harvested_plots > 0:
+		AudioSynth.play_coin()
+		var parts: Array[String] = []
+		for cid_v in summary_counts.keys():
+			var cid := String(cid_v)
+			var cname := String(ITEM_DB.get(cid, {"name": cid}).get("name", cid))
+			parts.append("%s ×%d" % [cname, int(summary_counts[cid])])
+		toast_requested.emit("农园一键丰收！", "共收获：" + "、".join(parts), Color(0.76, 0.96, 0.48))
+	return harvested_plots
+
+
+func buy_lilian_seed(seed_id: String, qty: int = 1) -> bool:
+	if not ITEM_DB.has(seed_id) or String(ITEM_DB[seed_id].get("raw_category", "")) != "seed":
+		return false
+	var n := maxi(1, qty)
+	var price := int(ITEM_DB[seed_id].get("buy_price", 0))
+	if price <= 0:
+		return false
+	var total := price * n
+	var sname := String(ITEM_DB[seed_id].get("name", seed_id))
+	if not spend_gold(total):
+		toast_requested.emit("金币不足", "购买 %s ×%d 需要 %d 金币" % [sname, n, total], Color(0.95, 0.50, 0.40))
+		return false
+	add_item(seed_id, n, true)
+	AudioSynth.play_coin()
+	toast_requested.emit("购买成功：%s ×%d" % [sname, n], "花费 %d 金币，快去暖阳农园播种吧！" % total, Color(0.76, 0.94, 0.54))
+	return true
+
+
+func bake_sweet_berry_pie() -> bool:
+	if get_item_count("berry") < PIE_RECIPE_BERRIES or gold < PIE_RECIPE_GOLD:
+		toast_requested.emit("烘焙材料不足", "烘焙暖炉甜莓派需要 林间甜莓 ×%d + %d 金币" % [PIE_RECIPE_BERRIES, PIE_RECIPE_GOLD], Color(0.95, 0.50, 0.40))
+		return false
+	remove_item("berry", PIE_RECIPE_BERRIES)
+	spend_gold(PIE_RECIPE_GOLD)
+	add_item("sweet_berry_pie", 1, true)
+	AudioSynth.play_level_up()
+	toast_requested.emit("烘焙出炉：暖炉甜莓派 ×1！", "香气扑鼻！食用回 70 HP + 10% 移速，也是莉莉安的最爱礼物", Color(1.0, 0.78, 0.44))
+	return true
 
 
 func advance_farm_day() -> void:
@@ -985,12 +1549,28 @@ func advance_farm_day() -> void:
 		var sid := String(plot.get("seed_id", ""))
 		if sid != "" and bool(plot.get("watered_today", false)):
 			plot["days_grown"] = int(plot.get("days_grown", 0)) + 1
-			var seed_info: Dictionary = ITEM_DB.get(sid, {})
-			var eff: Dictionary = seed_info.get("effect", {})
-			var need_days := maxi(1, int(eff.get("grow_days", 2)))
+			var need_days := get_seed_grow_days(sid)
 			if int(plot["days_grown"]) >= need_days:
 				plot["ready"] = true
 		plot["watered_today"] = false
+	farm_changed.emit()
+
+
+func advance_day_rollover(emit_notice: bool = false) -> int:
+	day += 1
+	var ready_before := get_ready_farm_plot_count()
+	advance_farm_day()
+	_reset_daily_social()
+	var ready_after := get_ready_farm_plot_count()
+	var newly_matured := maxi(0, ready_after - ready_before)
+	social_changed.emit()
+	pet_changed.emit()
+	if emit_notice:
+		if newly_matured > 0:
+			toast_requested.emit("迎来第 %d 日 · 农园丰收！" % day, "有 %d 块菜畦成熟可收获，每日闲聊/赠礼/抚摸已刷新" % newly_matured, Color(0.76, 0.95, 0.52))
+		else:
+			toast_requested.emit("迎来了第 %d 日" % day, "暖阳农园已完成生长结算，每日闲聊、赠礼与宠物抚摸已刷新", Color(0.95, 0.86, 0.58))
+	return ready_after
 
 
 # --- Inventory ---
@@ -1073,9 +1653,25 @@ func accept_quest(quest_id: String, silent: bool = false) -> bool:
 		var total := 0
 		for obj_v in objs:
 			var obj: Dictionary = obj_v as Dictionary
+			var otype := String(obj.get("type", ""))
+			var otgt := String(obj.get("target", ""))
+			var need := maxi(1, int(obj.get("count", 1)))
 			var p := 0
-			if String(obj.get("type", "")) == "collect":
-				p = mini(int(obj.get("count", 1)), get_item_count(String(obj.get("target", ""))))
+			if otype == "collect":
+				p = mini(need, get_item_count(otgt))
+			elif otype == "pet_feed":
+				if has_pet(otgt):
+					p = need
+				elif otgt == PET_WIND_FOX_ID:
+					p = mini(need, get_well_fox_feeds())
+			elif otype == "farm_plant":
+				if has_flag("farm_watered_" + otgt):
+					p = need
+				else:
+					for plot in farm_plots:
+						if String(plot.get("seed_id", "")) == otgt and (bool(plot.get("watered_today", false)) or int(plot.get("days_grown", 0)) > 0 or bool(plot.get("ready", false))):
+							p = need
+							break
 			prog_arr.append(p)
 			total += p
 		active_quests[quest_id] = {
@@ -1121,7 +1717,7 @@ func notify_quest_event(ev_type: String, target: String, count: int = 1, extra: 
 				if otgt != norm_target:
 					continue
 				var req_item := String(obj.get("required_item", ""))
-				if req_item != "" and otype != "craft_infuse" and get_item_count(req_item) < 1:
+				if req_item != "" and otype != "craft_infuse" and otype != "pet_feed" and get_item_count(req_item) < 1:
 					continue
 				var req_elem := String(obj.get("required_element", ""))
 				if req_elem != "":
@@ -1208,7 +1804,7 @@ func is_quest_ready_to_turn_in(quest_id: String) -> bool:
 				return false
 			var otype := String(obj.get("type", ""))
 			var req_item := String(obj.get("required_item", ""))
-			if req_item != "" and otype != "craft_infuse" and get_item_count(req_item) < 1:
+			if req_item != "" and otype != "craft_infuse" and otype != "pet_feed" and get_item_count(req_item) < 1:
 				return false
 		return true
 	return int(active_quests[quest_id]["progress"]) >= int(tpl["required"])
@@ -1281,12 +1877,14 @@ func complete_quest(quest_id: String) -> bool:
 		if not is_quest_ready_to_turn_in(quest_id):
 			return false
 		var objs: Array = tpl["objectives"]
-		# Verify all consumed items exist before mutating
+		# Verify all consumed items exist before mutating (pet_feed berries are consumed live during feeding!)
 		for obj_v in objs:
 			var obj: Dictionary = obj_v as Dictionary
 			if bool(obj.get("consume", false)):
 				var otype := String(obj.get("type", ""))
-				var iid := String(obj.get("required_item", "")) if otype == "pet_feed" else String(obj.get("target", ""))
+				if otype == "pet_feed":
+					continue
+				var iid := String(obj.get("target", ""))
 				var cnt := maxi(1, int(obj.get("count", 1)))
 				if iid != "" and get_item_count(iid) < cnt:
 					return false
@@ -1294,7 +1892,9 @@ func complete_quest(quest_id: String) -> bool:
 			var obj: Dictionary = obj_v as Dictionary
 			if bool(obj.get("consume", false)):
 				var otype := String(obj.get("type", ""))
-				var iid := String(obj.get("required_item", "")) if otype == "pet_feed" else String(obj.get("target", ""))
+				if otype == "pet_feed":
+					continue
+				var iid := String(obj.get("target", ""))
 				var cnt := maxi(1, int(obj.get("count", 1)))
 				if iid != "":
 					remove_item(iid, cnt)
@@ -1327,6 +1927,10 @@ func complete_quest(quest_id: String) -> bool:
 			unlock_flag(fid)
 			if fid.begins_with("pet_"):
 				unlock_pet(fid)
+			if fid == "system_farming_6plots":
+				farm_changed.emit()
+	if quest_id == "ch1_mill_reopen":
+		farm_changed.emit()
 
 	AudioSynth.play_quest_complete()
 	var title_prefix := "主线完成" if String(tpl.get("kind", "")) == "main" else "委托完成"
@@ -1349,15 +1953,17 @@ func trigger_first_alert_tutorial() -> void:
 
 
 func rest_at_campfire() -> void:
-	day += 1
+	var matured := advance_day_rollover(false)
 	time_hours = 7.0
 	hp = float(get_max_hp())
 	mp = float(get_max_mp())
-	advance_farm_day()
 	AudioSynth.play_heal()
 	stats_changed.emit()
 	time_changed.emit()
-	toast_requested.emit("在篝火旁安眠至清晨", "第 %d 日 07:00 ｜ 生命与法力已完全恢复" % day, Color(1.0, 0.84, 0.48))
+	var sub := "第 %d 日 07:00 ｜ 生命与法力已完全恢复" % day
+	if matured > 0:
+		sub += " ｜ 暖阳农园有 %d 块作物已成熟！" % matured
+	toast_requested.emit("在篝火旁安眠至清晨", sub, Color(1.0, 0.84, 0.48))
 	save_game()
 
 
@@ -1427,6 +2033,7 @@ func build_save_payload(player_pos: Vector3 = Vector3.INF) -> Dictionary:
 		"completed_quests": completed_quests.duplicate(),
 		"available_quests": available_quests.duplicate(),
 		"npc_affection": npc_affection.duplicate(),
+		"daily_social": daily_social.duplicate(true),
 		"world_flags": world_flags.duplicate(),
 		"farm_plots": farm_plots.duplicate(true),
 		"pets_state": pets_state.duplicate(true),
@@ -1478,19 +2085,39 @@ func load_save_dict(d: Dictionary) -> bool:
 	_init_farm_plots()
 	var raw_farm: Variant = d.get("farm_plots", null)
 	if typeof(raw_farm) == TYPE_ARRAY and not (raw_farm as Array).is_empty():
-		farm_plots.clear()
-		for p_v in (raw_farm as Array):
-			if typeof(p_v) == TYPE_DICTIONARY:
-				farm_plots.append((p_v as Dictionary).duplicate(true))
+		var loaded_plots: Array[Dictionary] = []
+		for idx in 6:
+			if idx < (raw_farm as Array).size() and typeof((raw_farm as Array)[idx]) == TYPE_DICTIONARY:
+				var src_p: Dictionary = (raw_farm as Array)[idx] as Dictionary
+				loaded_plots.append({
+					"plot_id": int(src_p.get("plot_id", idx)),
+					"seed_id": String(src_p.get("seed_id", "")),
+					"days_grown": int(src_p.get("days_grown", 0)),
+					"watered_today": bool(src_p.get("watered_today", false)),
+					"ready": bool(src_p.get("ready", false))
+				})
+			else:
+				loaded_plots.append({"plot_id": idx, "seed_id": "", "days_grown": 0, "watered_today": false, "ready": false})
+		farm_plots = loaded_plots
 
 	var raw_pets: Variant = d.get("pets_state", null)
 	if typeof(raw_pets) == TYPE_DICTIONARY:
 		pets_state = (raw_pets as Dictionary).duplicate(true)
 	else:
-		pets_state = {"owned": [], "active_pet": "", "affection": {}}
+		pets_state = {"owned": [], "active_pet": "", "affection": {}, "deployed": true, "well_fox_feeds": 0, "petted_day": 0}
+	_normalize_pets_state()
 
 	day = int(d.get("day", 1))
 	time_hours = float(d.get("time_hours", 15.5))
+	move_speed_buff_timer = 0.0
+	move_speed_buff_pct = 0.0
+	var raw_social: Variant = d.get("daily_social", null)
+	if typeof(raw_social) == TYPE_DICTIONARY:
+		daily_social = (raw_social as Dictionary).duplicate(true)
+		_ensure_daily_social_day()
+	else:
+		_reset_daily_social()
+
 	alert_tutorial_shown = bool(d.get("alert_tutorial_shown", false))
 	var pos_arr: Variant = d.get("player_pos", null)
 	if typeof(pos_arr) == TYPE_ARRAY and (pos_arr as Array).size() == 3:
@@ -1507,6 +2134,9 @@ func load_save_dict(d: Dictionary) -> bool:
 	talents_changed.emit()
 	weapon_changed.emit(active_slot)
 	elements_changed.emit()
+	farm_changed.emit()
+	pet_changed.emit()
+	social_changed.emit()
 	time_changed.emit()
 	return true
 

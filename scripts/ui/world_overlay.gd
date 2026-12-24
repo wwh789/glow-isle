@@ -198,5 +198,6 @@ func _draw() -> void:
 		var shadow_c := Color(0.08, 0.09, 0.1, alpha * 0.85)
 		var fsize: int = int(f["size"])
 		var txt: String = String(f["text"])
-		draw_string(font, sp + Vector2(-48.0, 1.5), txt, HORIZONTAL_ALIGNMENT_CENTER, 96.0, fsize, shadow_c)
-		draw_string(font, sp + Vector2(-49.0, 0.0), txt, HORIZONTAL_ALIGNMENT_CENTER, 96.0, fsize, col)
+		var box_w := maxf(120.0, font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x + 24.0)
+		draw_string(font, sp + Vector2(-box_w * 0.5 + 1.0, 1.5), txt, HORIZONTAL_ALIGNMENT_CENTER, box_w, fsize, shadow_c)
+		draw_string(font, sp + Vector2(-box_w * 0.5, 0.0), txt, HORIZONTAL_ALIGNMENT_CENTER, box_w, fsize, col)

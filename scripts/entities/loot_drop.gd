@@ -6,11 +6,13 @@ extends Node3D
 var item_id: String = "slime_gel"
 var count: int = 1
 var collected: bool = false
+var fetched_by_pet: bool = false
 
 var _vel: Vector3 = Vector3.ZERO
 var _age: float = 0.0
 var _visual: Node3D
 var _shadow: MeshInstance3D
+var _halo: MeshInstance3D
 
 
 func setup(spawn_pos: Vector3, id: String, qty: int = 1) -> void:
@@ -61,7 +63,7 @@ func setup(spawn_pos: Vector3, id: String, qty: int = 1) -> void:
 	hmat.emission_energy_multiplier = 1.4
 	hmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	hmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	StyleFactory.add_mesh(self, halo, hmat, Vector3(0, 0.09, 0), Vector3.ZERO, Vector3.ONE, false)
+	_halo = StyleFactory.add_mesh(self, halo, hmat, Vector3(0, 0.09, 0), Vector3.ZERO, Vector3.ONE, false)
 
 	add_child(_visual)
 
@@ -75,13 +77,42 @@ func get_label_world_pos() -> Vector3:
 	return position + Vector3(0, 1.05, 0)
 
 
+func is_ready_for_pet() -> bool:
+	return not collected and not fetched_by_pet and _age > 0.22
+
+
+func collect_now() -> bool:
+	if collected:
+		return false
+	collected = true
+	GameState.add_item(item_id, count, true)
+	AudioSynth.play_pickup()
+	queue_free()
+	return true
+
+
 func update_drop(delta: float, player_pos: Vector3) -> bool:
 	if collected:
 		return true
 	_age += delta
 
-	# Parabolic bounce onto rolling ground
-	var ground_y := WorldMath.get_height(position.x, position.z)
+	if fetched_by_pet:
+		_visual.rotation.y += delta * 4.5
+		_visual.position.y = 0.02
+		_visual.scale = Vector3.ONE * 0.68
+		if _shadow != null:
+			_shadow.visible = false
+		if _halo != null:
+			_halo.visible = false
+		return false
+	_visual.scale = Vector3.ONE
+	if _shadow != null:
+		_shadow.visible = true
+	if _halo != null:
+		_halo.visible = true
+
+	# Parabolic bounce onto rolling ground / arch bridge deck
+	var ground_y := WorldMath.get_walk_height(position.x, position.z)
 	if position.y > ground_y + 0.02 or _vel.y > 0.0:
 		_vel.y -= 15.0 * delta
 		position += _vel * delta
@@ -97,7 +128,7 @@ func update_drop(delta: float, player_pos: Vector3) -> bool:
 	_visual.position.y = 0.14 + sin(_age * 4.2) * 0.08
 	_shadow.position.y = 0.05
 
-	# Magnetic pickup toward player
+	# Magnetic pickup toward player (automatically expands when Wind-Bell Fox is deployed!)
 	if _age > 0.35:
 		var flat_dist := Vector2(player_pos.x - position.x, player_pos.z - position.z).length()
 		var mag_r := GameState.get_pickup_radius()
@@ -105,9 +136,6 @@ func update_drop(delta: float, player_pos: Vector3) -> bool:
 			var pull_dir := (player_pos + Vector3(0, 0.5, 0) - position).normalized()
 			position += pull_dir * (11.5 * delta)
 		if flat_dist < 0.85:
-			collected = true
-			GameState.add_item(item_id, count, true)
-			AudioSynth.play_pickup()
-			queue_free()
+			collect_now()
 			return true
 	return false

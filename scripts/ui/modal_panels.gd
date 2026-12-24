@@ -8,6 +8,7 @@ signal closed
 signal new_game_requested
 signal load_game_requested
 signal save_game_requested
+signal pet_interacted
 
 var active_panel: String = ""
 
@@ -21,6 +22,7 @@ var _player_pos: Vector3 = Vector3.ZERO
 var _enemies_ref: Array = []
 var _npcs_ref: Array = []
 var _talent_filter: String = "all"
+var _social_feedback: Dictionary = {}
 
 
 func _ready() -> void:
@@ -99,13 +101,21 @@ func close_panel() -> void:
 	visible = false
 	active_panel = ""
 	_map_canvas = null
+	_social_feedback.clear()
 	closed.emit()
 
 
 func open_panel(panel_id: String) -> void:
+	if active_panel != panel_id:
+		_social_feedback.clear()
 	active_panel = panel_id
 	visible = true
 	_rebuild()
+
+
+func set_social_feedback(raw_npc_id: String, tag: String, line: String, bg_col: Color = Color("#fff5da")) -> void:
+	var cid := GameState.canonical_npc_id(raw_npc_id)
+	_social_feedback[cid] = {"tag": tag, "line": line, "bg": bg_col}
 
 
 func _rebuild() -> void:
@@ -125,6 +135,8 @@ func _rebuild() -> void:
 		"mayor": _build_town_mayor()
 		"inn": _build_town_inn()
 		"lilian", "selena", "freya": _build_story_npc(active_panel)
+		"farm": _build_farm_garden()
+		"well_fox": _build_well_fox()
 		"campfire": _build_town_campfire()
 		"sign": _build_road_sign()
 
@@ -234,18 +246,30 @@ func _build_character() -> void:
 	pass_card.add_child(pv)
 	_body.add_child(pass_card)
 
-	if not GameState.npc_affection.is_empty():
-		var bond_card := _card(Color("#f7eee0"))
-		var bv := VBoxContainer.new()
-		bv.add_theme_constant_override("separation", 4)
-		bv.add_child(_lbl("小镇伙伴好感度", 14, Color("#6e3b3b")))
-		var parts: Array[String] = []
-		for nid_v in GameState.npc_affection.keys():
-			var nid := String(nid_v)
-			parts.append("%s ♡ %d" % [GameState.get_npc_display_name(nid), GameState.get_affection(nid)])
-		bv.add_child(_lbl("   ｜   ".join(parts), 13, Color("#4a3326")))
-		bond_card.add_child(bv)
-		_body.add_child(bond_card)
+	# Companion Pet Care & Deployment Section (shared with Freya modal!)
+	_append_pet_companion_section()
+
+	# All 6 Town Villagers Affection Roster
+	var bond_card := _card(Color("#f7eee0"))
+	var bv := VBoxContainer.new()
+	bv.add_theme_constant_override("separation", 5)
+	bv.add_child(_lbl("♡ 小镇全员好感度与每日社交（第 %d 日）" % GameState.day, 14, Color("#6e3b3b")))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 4)
+	for nid in GameState.ALL_TOWN_NPC_IDS:
+		var aff := GameState.get_affection(nid)
+		var rank := GameState.get_affection_rank(nid)
+		var chat_s := "可闲聊" if GameState.can_chat_npc_today(nid) else "已闲聊"
+		var gift_s := "可赠礼" if GameState.can_gift_npc_today(nid) else "已赠礼"
+		var rom_mark := " 💞" if GameState.is_npc_romanceable(nid) else ""
+		grid.add_child(_lbl("• %s%s：♡ %d（%s）｜ %s / %s" % [
+			GameState.get_npc_display_name(nid), rom_mark, aff, rank, chat_s, gift_s
+		], 12, Color("#4a3326")))
+	bv.add_child(grid)
+	bond_card.add_child(bv)
+	_body.add_child(bond_card)
 
 
 # --- M: Interactive Parchment World Map ---
@@ -661,7 +685,7 @@ func _append_npc_quest_section(raw_npc_id: String) -> void:
 				var mark := "✓" if cur >= need else "○"
 				var req_item := String(obj.get("required_item", ""))
 				var hint := ""
-				if req_item != "" and String(obj.get("type", "")) != "craft_infuse" and GameState.get_item_count(req_item) < 1:
+				if req_item != "" and String(obj.get("type", "")) != "craft_infuse" and String(obj.get("type", "")) != "pet_feed" and GameState.get_item_count(req_item) < 1:
 					var iname := String(GameState.ITEM_DB.get(req_item, {"name": req_item})["name"])
 					hint = "（需携带「%s」）" % iname
 				vb.add_child(_lbl("  %s %s (%d/%d)%s" % [mark, String(obj.get("desc", "")), cur, need, hint], 12, Color("#3b6637") if cur >= need else Color("#6e573b")))
@@ -669,9 +693,360 @@ func _append_npc_quest_section(raw_npc_id: String) -> void:
 		_body.add_child(c)
 
 
+func _append_npc_social_section(raw_npc_id: String) -> void:
+	var cid := GameState.canonical_npc_id(raw_npc_id)
+	var dname := GameState.get_npc_display_name(cid)
+	var aff := GameState.get_affection(cid)
+	var rank := GameState.get_affection_rank(cid)
+	var can_chat := GameState.can_chat_npc_today(cid)
+	var can_gift := GameState.can_gift_npc_today(cid)
+
+	var scard := _card(Color("#fbf2e3"))
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 8)
+
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 10)
+	var status_lbl := _lbl("♡ 好感度：%d（%s）   ｜   今日闲聊：%s   ｜   今日赠礼：%s" % [
+		aff, rank, "可进行 (+5)" if can_chat else "已完成", "可赠送" if can_gift else "已完成"
+	], 14, Color("#6e3535"))
+	status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_row.add_child(status_lbl)
+
+	var chat_btn := Button.new()
+	chat_btn.text = "💬 每日闲聊 (+5 好感)" if can_chat else "✓ 今日已闲聊"
+	chat_btn.disabled = not can_chat
+	var cid_copy := cid
+	chat_btn.pressed.connect(func():
+		var res := GameState.chat_with_npc(cid_copy)
+		if bool(res.get("ok", false)):
+			set_social_feedback(cid_copy, "💬 每日闲聊 · 好感度 +5", String(res.get("line", "")), Color("#eef6e4"))
+		_rebuild()
+	)
+	top_row.add_child(chat_btn)
+	sv.add_child(top_row)
+
+	if _social_feedback.has(cid):
+		var fb: Dictionary = _social_feedback[cid]
+		var fb_card := _card(fb.get("bg", Color("#fff5da")) as Color)
+		var fv := VBoxContainer.new()
+		fv.add_theme_constant_override("separation", 3)
+		fv.add_child(_lbl(String(fb.get("tag", "")), 13, Color("#4c3318")))
+		fv.add_child(_lbl("“%s”" % String(fb.get("line", "")), 13, Color("#3a2a16")))
+		fb_card.add_child(fv)
+		sv.add_child(fb_card)
+
+	# Daily Gift Selector (strictly filtered via GameState.get_giftable_inventory_items()!)
+	if can_gift:
+		var giftables := GameState.get_giftable_inventory_items()
+		sv.add_child(_lbl("🎁 每日赠礼（最爱 +20 ｜ 喜欢 +10 ｜ 普通 +5 ｜ 不喜欢 -5；关键道具/任务物品/元素灵石已自动保护）：", 12, Color("#5e4830")))
+		if giftables.is_empty():
+			sv.add_child(_lbl("当前背包中暂无可赠送的普通物品（采摘林间甜莓、农园作物、素材或烘焙甜莓派后即可赠礼）。", 12, Color("#7a6449")))
+		else:
+			var flow := HFlowContainer.new()
+			flow.add_theme_constant_override("h_separation", 6)
+			flow.add_theme_constant_override("v_separation", 6)
+			for iid in giftables:
+				var qty := GameState.get_item_count(iid)
+				var info: Dictionary = GameState.ITEM_DB.get(iid, {"name": iid, "desc": ""})
+				var gb := Button.new()
+				gb.text = "🎁 %s ×%d" % [String(info.get("name", iid)), qty]
+				gb.add_theme_font_size_override("font_size", 12)
+				gb.tooltip_text = "赠送「%s」给 %s\n%s" % [String(info.get("name", iid)), dname, String(info.get("desc", ""))]
+				var iid_copy := iid
+				gb.pressed.connect(func():
+					var res := GameState.give_gift_to_npc(cid_copy, iid_copy)
+					if bool(res.get("ok", false)):
+						var dlt := int(res.get("delta", 0))
+						var stxt := "+%d" % dlt if dlt >= 0 else "%d" % dlt
+						var bg := Color("#fff3cf") if String(res.get("tier", "")) == "loved" else (Color("#e8f5df") if dlt > 0 else Color("#f7e3de"))
+						set_social_feedback(cid_copy, "🎁 赠礼反馈（%s %s 好感）" % [String(res.get("label", "")), stxt], String(res.get("line", "")), bg)
+					_rebuild()
+				)
+				flow.add_child(gb)
+			sv.add_child(flow)
+	else:
+		sv.add_child(_lbl("✓ 今日已向 %s 赠送过礼物，明天清晨或篝火休整后可再次赠礼。" % dname, 12, Color("#566e46")))
+
+	# Romanceable reservation strictly limited to Lilian / Selena / Freya (romanceable: true)
+	if GameState.is_npc_romanceable(cid):
+		sv.add_child(_lbl("💞 羁绊预留：约会与告白事件已为可攻略伙伴「%s」预留，敬请期待后续章节。" % dname, 11, Color("#8c4d66")))
+
+	scard.add_child(sv)
+	_body.add_child(scard)
+
+
+func _append_pet_companion_section() -> void:
+	var has_fox := GameState.has_pet(GameState.PET_WIND_FOX_ID)
+	var deployed := GameState.is_pet_deployed()
+	var treat_cnt := GameState.get_item_count("pet_treat_berry")
+
+	var pcard := _card(Color("#e8f5f1") if has_fox else Color("#f4efe2"))
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 7)
+
+	if not has_fox:
+		var feeds := GameState.get_well_fox_feeds()
+		pv.add_child(_lbl("🦊 随行宠物伙伴 · 幼年风铃狐（尚未收养 ｜ 井边喂食进度：%d / 2）" % feeds, 14, Color("#24594f")))
+		pv.add_child(_lbl("提示：前往广场中央「青苔古石井」旁寻找 3D 幼年风铃狐，喂食 2 颗林间甜莓即可收养！", 12, Color("#4d635d")))
+		var buy_row := HBoxContainer.new()
+		buy_row.add_theme_constant_override("separation", 8)
+		var buy_b := Button.new()
+		buy_b.text = "🛒 提前购买甜莓宠物饼干 (18 币 ｜ 持有 ×%d)" % treat_cnt
+		buy_b.pressed.connect(func():
+			GameState.buy_pet_treat(1)
+			_rebuild()
+		)
+		buy_row.add_child(buy_b)
+		pv.add_child(buy_row)
+	else:
+		var aff := GameState.get_pet_affection(GameState.PET_WIND_FOX_ID)
+		var can_pet := GameState.can_pet_companion_today()
+		var state_txt := "🏃 随行出战中" if deployed else "💤 营地休息中"
+		pv.add_child(_lbl("🦊 随行伙伴：幼年风铃狐   ｜   亲密度：%d   ｜   状态：%s" % [aff, state_txt], 15, Color("#1d544b")))
+		pv.add_child(_lbl("随行增益：磁吸拾取半径 %.1f 米（风铃狐加成 +%.1f 米）｜ 主动叼回范围：%.1f 米（支持跟随上下南北拱桥）" % [
+			GameState.get_pickup_radius(), GameState.get_pet_pickup_bonus(), GameState.get_pet_fetch_radius()
+		], 12, Color("#355e57")))
+
+		var btn_row := HFlowContainer.new()
+		btn_row.add_theme_constant_override("h_separation", 8)
+		btn_row.add_theme_constant_override("v_separation", 6)
+
+		var pet_btn := Button.new()
+		pet_btn.text = "✋ 每日抚摸 (+5 亲密)" if can_pet else "✓ 今日已抚摸"
+		pet_btn.disabled = not can_pet
+		pet_btn.pressed.connect(func():
+			if GameState.pet_companion_daily():
+				pet_interacted.emit()
+			_rebuild()
+		)
+		btn_row.add_child(pet_btn)
+
+		var feed_btn := Button.new()
+		feed_btn.text = "🍪 喂甜莓宠物饼干 (+15 亲密 ｜ 持有 ×%d)" % treat_cnt
+		feed_btn.disabled = treat_cnt < 1
+		feed_btn.pressed.connect(func():
+			if GameState.feed_pet_treat():
+				pet_interacted.emit()
+			_rebuild()
+		)
+		btn_row.add_child(feed_btn)
+
+		var buy_btn := Button.new()
+		buy_btn.text = "🛒 购买宠物饼干 (18 币)"
+		buy_btn.pressed.connect(func():
+			GameState.buy_pet_treat(1)
+			_rebuild()
+		)
+		btn_row.add_child(buy_btn)
+
+		var toggle_btn := Button.new()
+		toggle_btn.text = "💤 切换为休息" if deployed else "🏃 召唤随行出战"
+		toggle_btn.pressed.connect(func():
+			AudioSynth.play_ui_click()
+			GameState.set_pet_deployed(not deployed)
+			pet_interacted.emit()
+			_rebuild()
+		)
+		btn_row.add_child(toggle_btn)
+
+		pv.add_child(btn_row)
+
+	pcard.add_child(pv)
+	_body.add_child(pcard)
+
+
+func _build_farm_garden() -> void:
+	var unlocked_cnt := GameState.get_unlocked_farm_plot_count()
+	var berry_seeds := GameState.get_item_count("sweet_berry_seed")
+	var melon_seeds := GameState.get_item_count("jade_melon_seed")
+	var ready_cnt := GameState.get_ready_farm_plot_count()
+	_title_lbl.text = "🌱 暖阳农园（已解锁 %d/6 块）   ｜   第 %d 日   ｜   金币：%d" % [unlocked_cnt, GameState.day, GameState.gold]
+
+	# Top Quick Action Toolbar
+	var bar_card := _card(Color("#edf5df"))
+	var bar_v := VBoxContainer.new()
+	bar_v.add_theme_constant_override("separation", 6)
+	bar_v.add_child(_lbl("种子库存：🍓 甜莓种子 ×%d（2天产2~3甜莓）   ｜   🍈 翡翠藤瓜种子 ×%d（3天产1~2翡翠藤瓜）   ｜   成熟待收：%d 块" % [
+		berry_seeds, melon_seeds, ready_cnt
+	], 13, Color("#2f5426")))
+
+	var act_row := HBoxContainer.new()
+	act_row.add_theme_constant_override("separation", 8)
+	var b_water_all := Button.new()
+	b_water_all.text = "💧 一键浇水"
+	b_water_all.pressed.connect(func():
+		GameState.water_all_farm_plots()
+		_rebuild()
+	)
+	act_row.add_child(b_water_all)
+
+	var b_harvest_all := Button.new()
+	b_harvest_all.text = "🧺 一键收获 (%d)" % ready_cnt
+	b_harvest_all.disabled = ready_cnt <= 0
+	b_harvest_all.pressed.connect(func():
+		GameState.harvest_all_farm_plots()
+		_rebuild()
+	)
+	act_row.add_child(b_harvest_all)
+
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	act_row.add_child(sp)
+
+	var b_shop := Button.new()
+	b_shop.text = "🌾 莉莉安种子铺 & 烘焙"
+	b_shop.pressed.connect(func():
+		AudioSynth.play_ui_click()
+		open_panel("lilian")
+	)
+	act_row.add_child(b_shop)
+	bar_v.add_child(act_row)
+	bar_card.add_child(bar_v)
+	_body.add_child(bar_card)
+
+	# 2x3 Raised Planter Plot Grid
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	for idx in 6:
+		var unlocked := GameState.is_farm_plot_unlocked(idx)
+		var plot: Dictionary = GameState.farm_plots[idx] if idx < GameState.farm_plots.size() else {}
+		var sid := String(plot.get("seed_id", ""))
+		var days_g := int(plot.get("days_grown", 0))
+		var watered := bool(plot.get("watered_today", false))
+		var ready := bool(plot.get("ready", false))
+
+		var bg := Color("#ebe3d3")
+		if not unlocked:
+			bg = Color("#dfd8cb")
+		elif ready:
+			bg = Color("#dff2c8")
+		elif sid != "" and watered:
+			bg = Color("#e0eff5")
+		elif sid != "":
+			bg = Color("#f6edd8")
+
+		var pc := _card(bg)
+		pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var pv := VBoxContainer.new()
+		pv.add_theme_constant_override("separation", 5)
+
+		var plot_title := "1 号体验田" if idx == 0 else "%d 号菜畦" % (idx + 1)
+		if not unlocked:
+			pv.add_child(_lbl("🔒 %s" % plot_title, 14, Color("#6b5f50")))
+			pv.add_child(_lbl("完成主线《停转的暖橙风车》后解锁全部 6 块菜畦。", 11, Color("#7d705e")))
+		elif sid == "":
+			pv.add_child(_lbl("🟫 %s · 空土" % plot_title, 14, Color("#4c351e")))
+			pv.add_child(_lbl("土壤松软，可以立即播种！", 11, Color("#6b5539")))
+			var b1 := Button.new()
+			b1.text = "🍓 播甜莓种子 (×%d)" % berry_seeds
+			b1.add_theme_font_size_override("font_size", 12)
+			b1.disabled = berry_seeds < 1
+			var idx_copy := idx
+			b1.pressed.connect(func():
+				GameState.plant_farm_plot(idx_copy, "sweet_berry_seed")
+				_rebuild()
+			)
+			pv.add_child(b1)
+
+			var b2 := Button.new()
+			b2.text = "🍈 播翡翠藤瓜 (×%d)" % melon_seeds
+			b2.add_theme_font_size_override("font_size", 12)
+			b2.disabled = melon_seeds < 1
+			b2.pressed.connect(func():
+				GameState.plant_farm_plot(idx_copy, "jade_melon_seed")
+				_rebuild()
+			)
+			pv.add_child(b2)
+		elif ready:
+			var crop_name := "翡翠藤瓜" if sid == "jade_melon_seed" else "林间甜莓"
+			pv.add_child(_lbl("✨ %s · %s" % [plot_title, crop_name], 14, Color("#225c28")))
+			pv.add_child(_lbl("已成熟挂果！快趁新鲜采收吧！", 12, Color("#2f6e34")))
+			var hb := Button.new()
+			hb.text = "🧺 立即收获"
+			var idx_copy := idx
+			hb.pressed.connect(func():
+				GameState.harvest_farm_plot(idx_copy)
+				_rebuild()
+			)
+			pv.add_child(hb)
+		else:
+			var seed_name := String(GameState.ITEM_DB.get(sid, {"name": sid}).get("name", sid))
+			var need_d := GameState.get_seed_grow_days(sid)
+			var stage_txt := "嫩绿幼苗" if days_g >= 1 else ("湿润种芽" if watered else "刚播干土")
+			pv.add_child(_lbl("🌿 %s · %s" % [plot_title, seed_name], 14, Color("#2c4f35")))
+			pv.add_child(_lbl("生长：%d / %d 天（%s）" % [days_g, need_d, stage_txt], 12, Color("#486145")))
+			pv.add_child(_lbl("💧 今日已浇水（湿土）" if watered else "☀ 今日尚未浇水", 11, Color("#246885") if watered else Color("#8a5d29")))
+			var wb := Button.new()
+			wb.text = "✓ 今日已浇水" if watered else "💧 浇水"
+			wb.disabled = watered
+			var idx_copy := idx
+			wb.pressed.connect(func():
+				GameState.water_farm_plot(idx_copy)
+				_rebuild()
+			)
+			pv.add_child(wb)
+
+		pc.add_child(pv)
+		grid.add_child(pc)
+
+	_body.add_child(grid)
+	_body.add_child(_lbl("提示：浇水后在广场篝火休整至次日 07:00，或自然跨过 24:00 均会推进 1 天生长，并同步刷新 3D 菜畦模型！", 12, Color("#5e4d36")))
+
+
+func _build_well_fox() -> void:
+	_title_lbl.text = "🦊 古石井旁的幼年风铃狐"
+	var has_fox := GameState.has_pet(GameState.PET_WIND_FOX_ID)
+	var feeds := GameState.get_well_fox_feeds()
+	var berries := GameState.get_item_count("berry")
+
+	var c := _card(Color("#e9f6f2") if has_fox else Color("#faf2e0"))
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8)
+
+	if has_fox:
+		vb.add_child(_lbl("✨ 小家伙已经认你为主人，正欢快地跟在你身旁！", 15, Color("#1f594c")))
+		vb.add_child(_lbl("幼年风铃狐会随你自由穿梭小镇与双拱桥，扩大地面战利品拾取半径并主动跑去叼回掉落物。", 13, Color("#3a5951")))
+		vb.add_child(_lbl("可随时在芙蕾雅弹窗或按 [C] 打开角色面板，对它进行每日抚摸、投喂饼干或切换出战/休息。", 12, Color("#4b635c")))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var b_char := Button.new()
+		b_char.text = "🐾 打开 [C] 角色与伙伴面板"
+		b_char.pressed.connect(func():
+			AudioSynth.play_ui_click()
+			open_panel("character")
+		)
+		row.add_child(b_char)
+		vb.add_child(row)
+	else:
+		vb.add_child(_lbl("一只脖颈系着青碧风带与小金铃的毛茸茸幼狐，正好奇地嗅着古石井边的微风。", 14, Color("#3e2d1a")))
+		vb.add_child(_lbl("安抚进度：%d / 2 颗林间甜莓   ｜   当前持有林间甜莓：×%d" % [feeds, berries], 14, Color("#245c4c")))
+		vb.add_child(_lbl("（喂食 2 颗林间甜莓即可收养为随行伙伴；与芙蕾雅支线《古井旁的毛球》进度互通，交付任务时绝不会重复扣减甜莓！）", 12, Color("#66533b")))
+		var feed_btn := Button.new()
+		feed_btn.text = "🍓 喂食 1 颗林间甜莓 (%d/2)" % feeds if berries >= 1 else "缺少林间甜莓（可在林间小径采集或暖阳农园种植）"
+		feed_btn.disabled = berries < 1
+		feed_btn.pressed.connect(func():
+			var res := GameState.feed_well_fox()
+			if bool(res.get("ok", false)):
+				pet_interacted.emit()
+			_rebuild()
+		)
+		vb.add_child(feed_btn)
+
+	c.add_child(vb)
+	_body.add_child(c)
+
+
 func _build_town_shop() -> void:
-	_title_lbl.text = "⚒ 铁匠巴顿 & 杂货铺   ｜   持有金币：%d" % GameState.gold
+	_title_lbl.text = "⚒ 铁匠巴顿 & 杂货铺   ｜   持有金币：%d   ｜   ♡ 好感：%d（%s）" % [
+		GameState.gold, GameState.get_affection("barton"), GameState.get_affection_rank("barton")
+	]
 	_append_npc_quest_section("shop")
+	_append_npc_social_section("barton")
 
 	# 1. Existing +0..+5 Blacksmith Upgrade Card (preserved 100%)
 	var up_card := _card(Color("#f7eccd"))
@@ -834,9 +1209,12 @@ func _build_town_shop() -> void:
 
 
 func _build_town_mayor() -> void:
-	_title_lbl.text = "🌿 镇长 艾琳 · 伊尔薇亚小镇"
+	_title_lbl.text = "🌿 镇长 艾琳 · 伊尔薇亚小镇   ｜   ♡ 好感：%d（%s）" % [
+		GameState.get_affection("erin"), GameState.get_affection_rank("erin")
+	]
 	GameState.notify_town_visited()
 	_append_npc_quest_section("mayor")
+	_append_npc_social_section("erin")
 	var c := _card()
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 8)
@@ -848,14 +1226,17 @@ func _build_town_mayor() -> void:
 
 
 func _build_town_inn() -> void:
-	_title_lbl.text = "🏡 旅馆老板 米拉"
+	_title_lbl.text = "🏡 旅馆老板 米拉   ｜   ♡ 好感：%d（%s）" % [
+		GameState.get_affection("mira"), GameState.get_affection_rank("mira")
+	]
 	_append_npc_quest_section("inn")
+	_append_npc_social_section("mira")
 	var c := _card()
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 8)
 	vb.add_child(_lbl("“走累了就在广场中央的篝火旁休息吧，睡到明天清晨 07:00 就能彻底恢复精神，我们也会帮你把旅行笔记好好保存下来！”", 14))
 	var b := Button.new()
-	b.text = "🔥 立即在篝火旁休整过夜（回满状态并存档）"
+	b.text = "🔥 立即在篝火旁休整过夜（推进农田生长、刷新社交并存档）"
 	b.pressed.connect(func():
 		GameState.rest_at_campfire()
 		save_game_requested.emit()
@@ -870,8 +1251,10 @@ func _build_story_npc(npc_id: String) -> void:
 	var info := GameState.get_npc_info(npc_id)
 	var icon := "🌾" if npc_id == "lilian" else ("🔮" if npc_id == "selena" else "🐾")
 	var aff := GameState.get_affection(npc_id)
-	_title_lbl.text = "%s %s · %s   ｜   ♡ 好感度：%d" % [icon, String(info.get("name", npc_id)), String(info.get("title", "")), aff]
+	var rank := GameState.get_affection_rank(npc_id)
+	_title_lbl.text = "%s %s · %s   ｜   ♡ 好感度：%d（%s）" % [icon, String(info.get("name", npc_id)), String(info.get("title", "")), aff, rank]
 	_append_npc_quest_section(npc_id)
+	_append_npc_social_section(npc_id)
 
 	var c := _card()
 	var vb := VBoxContainer.new()
@@ -879,14 +1262,77 @@ func _build_story_npc(npc_id: String) -> void:
 	vb.add_child(_lbl("“%s”" % String(info.get("default_greeting", "你好，旅人！")), 14, Color("#3a2b1a")))
 
 	if npc_id == "lilian":
-		vb.add_child(_lbl("✦ 磨坊南侧已开辟 6 块「暖阳农园」空地（已预留农田状态接口，完整播种/浇水/烘焙交互将在下一阶段开放）。", 12, Color("#6b593c")))
+		var ucnt := GameState.get_unlocked_farm_plot_count()
+		if ucnt >= 6:
+			vb.add_child(_lbl("✦ 磨坊南侧「暖阳农园」全部 6 块菜畦均已开放，随时可以播种、浇水与收获！", 12, Color("#486935")))
+		else:
+			vb.add_child(_lbl("✦ 磨坊南侧「暖阳农园」当前已开放 %d / 6 块体验田，完成主线《停转的暖橙风车》后开放全部 6 块！" % ucnt, 12, Color("#486935")))
 	elif npc_id == "selena":
 		vb.add_child(_lbl("✦ 灵脉笔记：五元素循环为「风 → 木 → 水 → 火 → 冰 → 风」，克制造成 1.5× 伤害，同属性或被克为 0.6×。", 12, Color("#2f5c59")))
 	elif npc_id == "freya":
-		vb.add_child(_lbl("✦ 游侠札记：随行宠物伙伴与互动约会系统已预留底层档案接口，完整界面将在下一阶段实装。", 12, Color("#49633e")))
+		vb.add_child(_lbl("✦ 游侠札记：古石井旁的幼年风铃狐最喜欢林间甜莓，收养后不仅会跟着你走过南北拱桥，还会主动跑去叼回战利品哦！", 12, Color("#49633e")))
 
 	c.add_child(vb)
 	_body.add_child(c)
+
+	# Lilian's Seed Shop & Sweet Berry Pie Bakery
+	if npc_id == "lilian":
+		var shop_c := _card(Color("#eef5df"))
+		var sv := VBoxContainer.new()
+		sv.add_theme_constant_override("separation", 8)
+		sv.add_child(_lbl("🌾 莉莉安种子铺 & 暖橙烤炉   ｜   当前金币：%d" % GameState.gold, 15, Color("#3a5926")))
+
+		# Sweet Berry Seed (5 gold)
+		var r1 := HBoxContainer.new()
+		r1.add_theme_constant_override("separation", 8)
+		var l1 := _lbl("🍓 甜莓种子（5 币 ｜ 持有 ×%d）— 浇水 2 天收获 2~3 颗林间甜莓" % GameState.get_item_count("sweet_berry_seed"), 13)
+		l1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		r1.add_child(l1)
+		var b1_1 := Button.new(); b1_1.text = "买 1 粒 (5币)"
+		b1_1.pressed.connect(func(): GameState.buy_lilian_seed("sweet_berry_seed", 1); _rebuild())
+		var b1_3 := Button.new(); b1_3.text = "买 3 粒 (15币)"
+		b1_3.pressed.connect(func(): GameState.buy_lilian_seed("sweet_berry_seed", 3); _rebuild())
+		r1.add_child(b1_1); r1.add_child(b1_3)
+		sv.add_child(r1)
+
+		# Jade Melon Seed (14 gold)
+		var r2 := HBoxContainer.new()
+		r2.add_theme_constant_override("separation", 8)
+		var l2 := _lbl("🍈 翡翠藤瓜种子（14 币 ｜ 持有 ×%d）— 浇水 3 天收获 1~2 颗翡翠藤瓜" % GameState.get_item_count("jade_melon_seed"), 13)
+		l2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		r2.add_child(l2)
+		var b2_1 := Button.new(); b2_1.text = "买 1 粒 (14币)"
+		b2_1.pressed.connect(func(): GameState.buy_lilian_seed("jade_melon_seed", 1); _rebuild())
+		var b2_3 := Button.new(); b2_3.text = "买 3 粒 (42币)"
+		b2_3.pressed.connect(func(): GameState.buy_lilian_seed("jade_melon_seed", 3); _rebuild())
+		r2.add_child(b2_1); r2.add_child(b2_3)
+		sv.add_child(r2)
+
+		# Sweet Berry Pie Baking
+		var r3 := HBoxContainer.new()
+		r3.add_theme_constant_override("separation", 8)
+		var l3 := _lbl("🥧 暖炉甜莓派烘焙（持有 ×%d）— 配方：林间甜莓 ×%d（有 %d）+ %d 金币 ｜ 回 70 HP + 10%% 移速" % [
+			GameState.get_item_count("sweet_berry_pie"), GameState.PIE_RECIPE_BERRIES, GameState.get_item_count("berry"), GameState.PIE_RECIPE_GOLD
+		], 13, Color("#6e3e1c"))
+		l3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		r3.add_child(l3)
+		var b_bake := Button.new(); b_bake.text = "🥧 烘焙甜莓派"
+		b_bake.pressed.connect(func(): GameState.bake_sweet_berry_pie(); _rebuild())
+		r3.add_child(b_bake)
+		sv.add_child(r3)
+
+		var b_garden := Button.new()
+		b_garden.text = "🌱 打开暖阳农园面板（%d/6 块已解锁）" % GameState.get_unlocked_farm_plot_count()
+		b_garden.pressed.connect(func():
+			AudioSynth.play_ui_click()
+			open_panel("farm")
+		)
+		sv.add_child(b_garden)
+
+		shop_c.add_child(sv)
+		_body.add_child(shop_c)
+	elif npc_id == "freya":
+		_append_pet_companion_section()
 
 
 func _build_town_campfire() -> void:

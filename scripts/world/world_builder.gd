@@ -30,6 +30,8 @@ var town_nav_poly_count: int = 0
 var town_window_mats: Array[StandardMaterial3D] = []
 var town_lantern_lights: Array[OmniLight3D] = []
 var mill_windmill_hub: Node3D = null
+var farm_garden_rig: Dictionary = {}
+var well_fox_interactable: Dictionary = {}
 var campfire_flame: MeshInstance3D
 var campfire_light: OmniLight3D
 var fireflies: GPUParticles3D
@@ -93,6 +95,19 @@ func update_world(delta: float, player_pos: Vector3, camera_pos: Vector3, focus_
 	for entry in interactables:
 		if entry.has("node") and is_instance_valid(entry["node"]):
 			entry["pos"] = (entry["node"] as Node3D).global_position
+	if not well_fox_interactable.is_empty():
+		well_fox_interactable["enabled"] = not GameState.has_pet(GameState.PET_WIND_FOX_ID)
+
+	# Gentle breeze sway on sprouted & mature crops inside SunnyFarmGarden
+	if not farm_garden_rig.is_empty():
+		var plots_vis: Array = farm_garden_rig.get("plots", [])
+		for idx in plots_vis.size():
+			var pv: Dictionary = plots_vis[idx]
+			var sway := sin(_elapsed * 2.4 + float(idx) * 1.1) * 0.045
+			for gkey in ["sprout_berry", "sprout_melon", "mature_berry", "mature_melon"]:
+				var gn: Node3D = pv[gkey]
+				if gn.visible:
+					gn.rotation.z = sway
 
 	# Respawn depleted gather nodes after 28s
 	for g in gather_nodes:
@@ -176,13 +191,38 @@ func update_day_night(hours: float) -> void:
 		fireflies.emitting = night_factor > 0.25 or dusk_factor > 0.35
 
 
+func sync_farm_visuals() -> void:
+	if farm_garden_rig.is_empty():
+		return
+	StyleFactory.update_farm_garden_visuals(farm_garden_rig, GameState.farm_plots, GameState.get_unlocked_farm_plot_count())
+
+
+func register_well_fox_interactable(fox_node: Node3D) -> void:
+	if not well_fox_interactable.is_empty():
+		interactables.erase(well_fox_interactable)
+	well_fox_interactable = {
+		"id": "well_fox",
+		"kind": "well_fox",
+		"name": "古石井旁的幼年风铃狐",
+		"prompt": "喂食林间甜莓收养",
+		"pos": fox_node.global_position,
+		"node": fox_node,
+		"radius": 3.4,
+		"enabled": not GameState.has_pet(GameState.PET_WIND_FOX_ID)
+	}
+	interactables.append(well_fox_interactable)
+
+
 func get_nearest_interactable(pos: Vector3, max_dist: float = 3.6) -> Dictionary:
 	var best: Dictionary = {}
-	var best_d := max_dist
+	var best_d := 9999.0
 	for entry in interactables:
+		if not bool(entry.get("enabled", true)):
+			continue
 		var ep: Vector3 = (entry["node"] as Node3D).global_position if (entry.has("node") and is_instance_valid(entry["node"])) else (entry["pos"] as Vector3)
+		var limit := maxf(max_dist, float(entry.get("radius", max_dist)))
 		var d := Vector2(ep.x - pos.x, ep.z - pos.z).length()
-		if d < best_d:
+		if d < limit and d < best_d:
 			best_d = d
 			entry["pos"] = ep
 			best = entry
@@ -734,13 +774,27 @@ func _build_elvia_town() -> void:
 		"pos": nb_pos
 	})
 
-	# District 2: 6-Plot Sunny Farm Garden Reserve beside Lilian's Orange Windmill
+	# District 2: Interactive 6-Plot Sunny Farm Garden beside Lilian's Orange Windmill
 	var garden_p := WorldMath.FARM_GARDEN_CENTER
-	var garden := StyleFactory.create_farm_garden_reserve()
+	farm_garden_rig = StyleFactory.create_farm_garden_reserve()
+	var garden: Node3D = farm_garden_rig["root"]
 	garden.name = "SunnyFarmGarden"
 	garden.position = Vector3(garden_p.x, town_y, garden_p.y)
 	garden.rotation_degrees.y = 6.0
 	props_node.add_child(garden)
+	interactables.append({
+		"id": "sunny_farm_garden",
+		"kind": "farm",
+		"name": "暖阳农园",
+		"prompt": "播种 / 浇水 / 收获",
+		"pos": Vector3(garden_p.x + 1.15, town_y, garden_p.y),
+		"radius": 4.8
+	})
+	if not GameState.farm_changed.is_connected(sync_farm_visuals):
+		GameState.farm_changed.connect(sync_farm_visuals)
+	if not GameState.quests_changed.is_connected(sync_farm_visuals):
+		GameState.quests_changed.connect(sync_farm_visuals)
+	sync_farm_visuals()
 
 	# District 4: Inn Striped Umbrella Tea Tables (×3) + Stone Campfire & Stew Cauldron Terrace
 	var umbrella_specs := [
