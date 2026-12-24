@@ -12,6 +12,8 @@ var camera: Camera3D
 var enemies: Array = []
 var drops: Array = []
 var near_interactable: Dictionary = {}
+var town_npcs: Array = []
+var hide_bubbles: bool = false
 
 var _floaters: Array[Dictionary] = []
 
@@ -39,11 +41,13 @@ func spawn_floating_text(world_pos: Vector3, text: String, color: Color, font_si
 	})
 
 
-func update_overlay(delta: float, cam: Camera3D, enemy_list: Array, drop_list: Array, interact_info: Dictionary) -> void:
+func update_overlay(delta: float, cam: Camera3D, enemy_list: Array, drop_list: Array, interact_info: Dictionary, npc_list: Array = [], suppress_bubbles: bool = false) -> void:
 	camera = cam
 	enemies = enemy_list
 	drops = drop_list
 	near_interactable = interact_info
+	town_npcs = npc_list
+	hide_bubbles = suppress_bubbles
 
 	for i in range(_floaters.size() - 1, -1, -1):
 		var f := _floaters[i]
@@ -71,15 +75,20 @@ func _draw() -> void:
 		if sp.x < -80 or sp.x > size.x + 80 or sp.y < -80 or sp.y > size.y + 80:
 			continue
 
-		var show_bar: bool = (e.hp < e.max_hp) or e.is_aggro or e.kind == "hornet_queen"
+		var show_bar: bool = (e.hp < e.max_hp) or e.is_aggro or bool(e.is_boss) or e.kind == "hornet_queen"
 		if show_bar:
-			var bw := 66.0 if e.kind == "hornet_queen" else 50.0
+			var bw := 72.0 if (bool(e.is_boss) or e.kind == "hornet_queen") else 52.0
 			var bh := 7.0
 			var bx := sp.x - bw * 0.5
 			var by := sp.y - 12.0
-			var lv_str := "Lv.%d %s" % [int(e.enemy_level), String(e.display_name)]
-			draw_string(font, Vector2(sp.x - 42.0, by - 5.0), lv_str, HORIZONTAL_ALIGNMENT_CENTER, 84.0, 11, Color("#1a1e1c"))
-			draw_string(font, Vector2(sp.x - 43.0, by - 6.0), lv_str, HORIZONTAL_ALIGNMENT_CENTER, 84.0, 11, Color("#fff7df"))
+			var elem_tag := ""
+			var name_col := Color("#fff7df")
+			if String(e.element) != "" and String(e.element) != "none":
+				elem_tag = "[%s] " % GameState.get_element_label(String(e.element))
+				name_col = GameState.get_element_color(String(e.element), Color("#fff7df")).lerp(Color.WHITE, 0.35)
+			var lv_str := "%sLv.%d %s" % [elem_tag, int(e.enemy_level), String(e.display_name)]
+			draw_string(font, Vector2(sp.x - 84.0, by - 5.0), lv_str, HORIZONTAL_ALIGNMENT_CENTER, 168.0, 11, Color("#1a1e1c"))
+			draw_string(font, Vector2(sp.x - 85.0, by - 6.0), lv_str, HORIZONTAL_ALIGNMENT_CENTER, 168.0, 11, name_col)
 
 			draw_rect(Rect2(bx - 1.0, by - 1.0, bw + 2.0, bh + 2.0), Color(0.1, 0.11, 0.12, 0.85))
 			var ratio := clampf(float(e.hp) / maxf(1.0, float(e.max_hp)), 0.0, 1.0)
@@ -140,7 +149,43 @@ func _draw() -> void:
 			draw_style_box(sb, rect)
 			draw_string(font, Vector2(rect.position.x + 12.0, rect.position.y + 19.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#3a2b1a"))
 
-	# 4. Floating Damage & XP/Gold Popups
+	# 4. Town NPC 3-Second Random Overhead Speech Bubbles (auto-hidden when modals are open!)
+	if not hide_bubbles:
+		for npc in town_npcs:
+			if not is_instance_valid(npc):
+				continue
+			var alpha: float = float(npc.get_bubble_alpha())
+			if alpha <= 0.01:
+				continue
+			var wp: Vector3 = (npc as Node3D).global_position + Vector3(0.0, 2.28, 0.0)
+			if camera.is_position_behind(wp):
+				continue
+			var sp := camera.unproject_position(wp)
+			if sp.x < 12.0 or sp.x > size.x - 12.0 or sp.y < 14.0 or sp.y > size.y - 12.0:
+				continue
+			var btxt := String(npc.bubble_text)
+			var tw := font.get_string_size(btxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			var bw := tw + 22.0
+			var bh := 26.0
+			var bx := clampf(sp.x - bw * 0.5, 10.0, size.x - bw - 10.0)
+			var by := clampf(sp.y - bh - 8.0, 10.0, size.y - bh - 16.0)
+			var brect := Rect2(bx, by, bw, bh)
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = Color(0.98, 0.95, 0.85, 0.93 * alpha)
+			sb.border_color = Color(0.52, 0.41, 0.27, 0.85 * alpha)
+			sb.set_border_width_all(1)
+			sb.set_corner_radius_all(10)
+			draw_style_box(sb, brect)
+			var tail_x := clampf(sp.x, bx + 12.0, bx + bw - 12.0)
+			var tail := PackedVector2Array([
+				Vector2(tail_x - 5.0, brect.position.y + bh - 1.0),
+				Vector2(tail_x + 5.0, brect.position.y + bh - 1.0),
+				Vector2(tail_x, brect.position.y + bh + 6.0)
+			])
+			draw_colored_polygon(tail, Color(0.98, 0.95, 0.85, 0.93 * alpha))
+			draw_string(font, Vector2(brect.position.x + 11.0, brect.position.y + 17.5), btxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.24, 0.17, 0.10, alpha))
+
+	# 5. Floating Damage & XP/Gold Popups
 	for f in _floaters:
 		var wp: Vector3 = f["pos"]
 		if camera.is_position_behind(wp):

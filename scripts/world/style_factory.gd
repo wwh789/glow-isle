@@ -553,7 +553,7 @@ static func create_town_house(
 	smoke.position = Vector3(chim_x, roof_base_y + 3.05, chim_z)
 	root.add_child(smoke)
 
-	# 7. Unique thematic exterior details per cottage variant!
+	var windmill_hub: Node3D = null
 	if variant == "smith":
 		# Outdoor stone forge hearth, iron anvil on stump, wooden barrels & weapon rack!
 		var forge := BoxMesh.new(); forge.size = Vector3(1.35, 1.05, 1.05)
@@ -602,11 +602,53 @@ static func create_town_house(
 			var emblem := SphereMesh.new(); emblem.radius = 0.11; emblem.height = 0.15
 			add_mesh(root, emblem, gold_m, Vector3(sx, 0.68 + 2.02, depth * 0.5 + 0.30), Vector3.ZERO, Vector3.ONE, false)
 		_add_wood_bench(root, Vector3(width * 0.32, 0.0, depth * 0.5 + 0.95), 0.0, timber_mat, dark_wood)
+	elif variant == "bakery":
+		# Warm Orange Mill & Bakery Cottage: 4-blade Ghibli wooden windmill sail + flour sacks + barrel!
+		_add_oak_barrel(root, Vector3(width * 0.5 + 0.52, 0.0, 0.55), timber_mat, iron_mat)
+		var sack_mat := make_cel_mat(Color("#e8d9b5"), 0.14)
+		var sack := SphereMesh.new(); sack.radius = 0.34; sack.height = 0.64; sack.radial_segments = 8; sack.rings = 5
+		add_mesh(root, sack, sack_mat, Vector3(width * 0.5 + 0.48, 0.32, -0.35), Vector3(0, 0, 8))
+		add_mesh(root, sack, sack_mat, Vector3(width * 0.5 + 0.56, 0.28, -0.95), Vector3(12, 0, -6))
+
+		# Iconic 4-blade windmill mounted on the south-facing (-X) gable wall, clearing the overhanging roof eaves
+		windmill_hub = Node3D.new()
+		windmill_hub.position = Vector3(-width * 0.5 - 0.88, roof_base_y + 1.16, 0.0)
+		var axle := CylinderMesh.new(); axle.top_radius = 0.16; axle.bottom_radius = 0.18; axle.height = 1.12; axle.radial_segments = 8
+		add_mesh(windmill_hub, axle, dark_wood, Vector3(0.46, 0.0, 0.0), Vector3(0, 0, 90))
+		var hub_cap := SphereMesh.new(); hub_cap.radius = 0.22; hub_cap.height = 0.34; hub_cap.radial_segments = 8; hub_cap.rings = 5
+		add_mesh(windmill_hub, hub_cap, timber_mat, Vector3(-0.14, 0.0, 0.0))
+		var sail_mat := make_cel_mat(Color("#faf2dc"), 0.18)
+		for bi in 4:
+			var arm_pivot := Node3D.new()
+			arm_pivot.rotation_degrees.x = float(bi) * 90.0 + 18.0
+			var spar := BoxMesh.new(); spar.size = Vector3(0.10, 2.25, 0.11)
+			add_mesh(arm_pivot, spar, timber_mat, Vector3(-0.14, 1.14, 0.0))
+			var sail := BoxMesh.new(); sail.size = Vector3(0.05, 1.68, 0.58)
+			add_mesh(arm_pivot, sail, sail_mat, Vector3(-0.17, 1.32, 0.32))
+			windmill_hub.add_child(arm_pivot)
+		root.add_child(windmill_hub)
+	elif variant == "scholar":
+		# Purple-Roof Scholar Cottage: outdoor timber research desk/bookshelf + glowing wind crystal specimen + herb pots!
+		var shelf := BoxMesh.new(); shelf.size = Vector3(1.25, 1.35, 0.42)
+		add_mesh(root, shelf, timber_mat, Vector3(-width * 0.5 - 0.52, 0.68, 0.45))
+		var book_r := make_cel_mat(Color("#b54848"), 0.20)
+		var book_b := make_cel_mat(Color("#46679c"), 0.20)
+		var book_g := make_cel_mat(Color("#548c58"), 0.20)
+		var bm := BoxMesh.new(); bm.size = Vector3(0.24, 0.26, 0.28)
+		add_mesh(root, bm, book_r, Vector3(-width * 0.5 - 0.80, 1.05, 0.48))
+		add_mesh(root, bm, book_b, Vector3(-width * 0.5 - 0.52, 1.05, 0.48))
+		add_mesh(root, bm, book_g, Vector3(-width * 0.5 - 0.24, 1.05, 0.48))
+		var cry_m := StandardMaterial3D.new()
+		cry_m.albedo_color = Color("#5eead4"); cry_m.emission_enabled = true
+		cry_m.emission = Color("#5eead4"); cry_m.emission_energy_multiplier = 1.6
+		cry_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var cry := CylinderMesh.new(); cry.top_radius = 0.02; cry.bottom_radius = 0.14; cry.height = 0.44; cry.radial_segments = 6
+		add_mesh(root, cry, cry_m, Vector3(-width * 0.5 - 0.52, 1.56, 0.45), Vector3(6, 0, -8), Vector3.ONE, false)
+		_add_wood_bench(root, Vector3(width * 0.25, 0.0, depth * 0.5 + 1.05), 0.0, timber_mat, dark_wood)
 	else:
-		# Baker/Miller cottage: firewood rack + oak barrel
+		# Cozy Villager Flower Cottage: timber bench + oak barrel
 		_add_oak_barrel(root, Vector3(-width * 0.5 - 0.52, 0.0, 0.5), timber_mat, iron_mat)
-		var stack := BoxMesh.new(); stack.size = Vector3(0.62, 0.68, 1.35)
-		add_mesh(root, stack, timber_mat, Vector3(width * 0.5 + 0.38, 0.34, 0.0))
+		_add_wood_bench(root, Vector3(0.0, 0.0, depth * 0.5 + 1.15), 0.0, timber_mat, dark_wood)
 
 	# Solid building collider (Layer 4)
 	var body := StaticBody3D.new()
@@ -634,7 +676,7 @@ static func create_town_house(
 		body.add_child(anvil_col)
 	root.add_child(body)
 
-	return {"root": root, "window_mat": win_mat}
+	return {"root": root, "window_mat": win_mat, "windmill_hub": windmill_hub}
 
 
 static func _make_chimney_smoke() -> GPUParticles3D:
@@ -841,6 +883,17 @@ static func create_campfire() -> Dictionary:
 	light.position = Vector3(0, 1.25, 0)
 	root.add_child(light)
 
+	var body := StaticBody3D.new()
+	body.collision_layer = 1 << 3
+	body.collision_mask = 0
+	body.set_meta("surface", "stone")
+	body.add_to_group("town_nav_source")
+	var col := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new(); cyl.radius = 1.15; cyl.height = 1.6
+	col.shape = cyl; col.position.y = 0.8
+	body.add_child(col)
+	root.add_child(body)
+
 	return {"root": root, "flame": flame, "light": light}
 
 
@@ -961,13 +1014,18 @@ static func create_npc_rig(role: String) -> Dictionary:
 	visual.scale = body_scale
 	root.add_child(visual)
 
-	# Smooth rounded legs & boots
+	# Articulated hip-pivoted legs & boots for lively walking animation!
 	var leg_mat := make_cel_mat(Color("#43423c"), 0.12)
-	for lx in [-0.14, 0.14]:
+	var left_leg := Node3D.new()
+	left_leg.position = Vector3(-0.14, 0.48, 0.0)
+	var right_leg := Node3D.new()
+	right_leg.position = Vector3(0.14, 0.48, 0.0)
+	for leg_n in [left_leg, right_leg]:
 		var thigh := CapsuleMesh.new(); thigh.radius = 0.088; thigh.height = 0.32; thigh.radial_segments = 10; thigh.rings = 4
-		add_mesh(visual, thigh, leg_mat, Vector3(lx, 0.30, 0))
+		add_mesh(leg_n, thigh, leg_mat, Vector3(0.0, -0.18, 0.0))
 		var boot := CapsuleMesh.new(); boot.radius = 0.095; boot.height = 0.24; boot.radial_segments = 10; boot.rings = 4
-		add_mesh(visual, boot, boot_mat, Vector3(lx, 0.11, 0.03), Vector3(82, 0, 0))
+		add_mesh(leg_n, boot, boot_mat, Vector3(0.0, -0.37, 0.03), Vector3(82, 0, 0))
+		visual.add_child(leg_n)
 
 	# Articulated Torso
 	var torso := Node3D.new()
@@ -988,6 +1046,24 @@ static func create_npc_rig(role: String) -> Dictionary:
 		accent_mat = make_cel_mat(Color("#6e4328"), 0.16)
 		hair_mat = make_cel_mat(Color("#3b2d27"), 0.16)
 		hat_mat = make_cel_mat(Color("#546070"), 0.20)
+	elif role == "lilian":
+		# Warm apricot-orange baker/miller dress + snowy flour apron + honey hair + straw sunhat
+		tunic_mat = make_cel_mat(Color("#df843e"), 0.24)
+		accent_mat = make_cel_mat(Color("#fbf5e6"), 0.18)
+		hair_mat = make_cel_mat(Color("#d99c42"), 0.20)
+		hat_mat = make_cel_mat(Color("#edd07b"), 0.22)
+	elif role == "selena":
+		# Royal indigo scholar cloak + ivory tunic + midnight hair + teal crystal accent
+		tunic_mat = make_cel_mat(Color("#f0e8d4"), 0.18)
+		accent_mat = make_cel_mat(Color("#334c7d"), 0.24)
+		hair_mat = make_cel_mat(Color("#2e3c5c"), 0.18)
+		hat_mat = make_cel_mat(Color("#476ca8"), 0.22)
+	elif role == "freya":
+		# Forest-sage ranger tunic + warm crimson scarf + olive-green wild hair
+		tunic_mat = make_cel_mat(Color("#4d7c46"), 0.22)
+		accent_mat = make_cel_mat(Color("#c44d3c"), 0.22)
+		hair_mat = make_cel_mat(Color("#4a6e3e"), 0.20)
+		hat_mat = make_cel_mat(Color("#6b4a2e"), 0.18)
 	else:
 		# Innkeeper Mira: rose-terracotta cottage dress + crisp white apron
 		tunic_mat = make_cel_mat(Color("#c45c6c"), 0.22)
@@ -996,19 +1072,19 @@ static func create_npc_rig(role: String) -> Dictionary:
 		hat_mat = make_cel_mat(Color("#f0d8a8"), 0.20)
 
 	# Skirt / coat lower flare + smooth capsule upper torso
+	var is_dress := (role == "inn" or role == "lilian")
 	var skirt := CylinderMesh.new()
 	skirt.top_radius = 0.23
-	skirt.bottom_radius = 0.38 if role == "inn" else 0.31
-	skirt.height = 0.36 if role == "inn" else 0.24
+	skirt.bottom_radius = 0.38 if is_dress else 0.31
+	skirt.height = 0.36 if is_dress else 0.24
 	skirt.radial_segments = 14
-	add_mesh(torso, skirt, tunic_mat, Vector3(0, 0.08 if role != "inn" else 0.02, 0))
+	add_mesh(torso, skirt, tunic_mat, Vector3(0, 0.02 if is_dress else 0.08, 0))
 
 	var chest := CapsuleMesh.new(); chest.radius = 0.23; chest.height = 0.56; chest.radial_segments = 14; chest.rings = 6
 	add_mesh(torso, chest, tunic_mat, Vector3(0, 0.38, 0), Vector3.ZERO, Vector3(1.06, 1.0, 0.90))
 
 	# Distinct costume layers per NPC!
 	if role == "mayor":
-		# Tailored burgundy capelet + cream jabot + gold waist chain
 		var cape := CylinderMesh.new(); cape.top_radius = 0.20; cape.bottom_radius = 0.34; cape.height = 0.26; cape.radial_segments = 14
 		add_mesh(torso, cape, accent_mat, Vector3(0, 0.52, -0.02))
 		var jabot := CapsuleMesh.new(); jabot.radius = 0.075; jabot.height = 0.22; jabot.radial_segments = 8
@@ -1018,7 +1094,6 @@ static func create_npc_rig(role: String) -> Dictionary:
 		var buckle := SphereMesh.new(); buckle.radius = 0.06; buckle.height = 0.10
 		add_mesh(torso, buckle, gold_mat, Vector3(0, 0.20, 0.25))
 	elif role == "smith":
-		# Heavy brown leather blacksmith apron + brass studs + tool belt!
 		var apron := BoxMesh.new(); apron.size = Vector3(0.36, 0.62, 0.12)
 		add_mesh(torso, apron, accent_mat, Vector3(0, 0.24, 0.18))
 		var strap := BoxMesh.new(); strap.size = Vector3(0.08, 0.26, 0.42)
@@ -1028,8 +1103,26 @@ static func create_npc_rig(role: String) -> Dictionary:
 		add_mesh(torso, belt, leather_mat, Vector3(0, 0.22, 0))
 		var buckle := BoxMesh.new(); buckle.size = Vector3(0.12, 0.11, 0.06)
 		add_mesh(torso, buckle, gold_mat, Vector3(0, 0.22, 0.27))
+	elif role == "selena":
+		# Scholarly indigo mantle cape + leather field satchel + gold brooch!
+		var cape := CylinderMesh.new(); cape.top_radius = 0.21; cape.bottom_radius = 0.36; cape.height = 0.32; cape.radial_segments = 14
+		add_mesh(torso, cape, accent_mat, Vector3(0, 0.50, -0.02))
+		var brooch := SphereMesh.new(); brooch.radius = 0.06; brooch.height = 0.10
+		add_mesh(torso, brooch, make_cel_mat(Color("#5eead4"), 0.4, 0.3), Vector3(0, 0.54, 0.24))
+		var satchel := BoxMesh.new(); satchel.size = Vector3(0.14, 0.26, 0.22)
+		add_mesh(torso, satchel, leather_mat, Vector3(-0.28, 0.22, -0.04))
+	elif role == "freya":
+		# Ranger shoulder mantle + crimson scout scarf + leather belt & quiver on back!
+		var shawl := SphereMesh.new(); shawl.radius = 0.28; shawl.height = 0.24; shawl.radial_segments = 12; shawl.rings = 6
+		add_mesh(torso, shawl, hat_mat, Vector3(0, 0.52, 0), Vector3.ZERO, Vector3(1.12, 0.72, 0.94))
+		var scarf := TorusMesh.new(); scarf.inner_radius = 0.17; scarf.outer_radius = 0.25; scarf.rings = 14; scarf.ring_segments = 6
+		add_mesh(torso, scarf, accent_mat, Vector3(0, 0.62, 0.0))
+		var quiv := CylinderMesh.new(); quiv.top_radius = 0.08; quiv.bottom_radius = 0.065; quiv.height = 0.50; quiv.radial_segments = 8
+		add_mesh(torso, quiv, leather_mat, Vector3(-0.14, 0.42, -0.24), Vector3(12, 0, 24))
+		var belt := CylinderMesh.new(); belt.top_radius = 0.255; belt.bottom_radius = 0.265; belt.height = 0.08; belt.radial_segments = 12
+		add_mesh(torso, belt, leather_mat, Vector3(0, 0.20, 0))
 	else:
-		# Cozy knitted shawl + crisp white ruffled front apron + ribbon bow on back
+		# Mira & Lilian: cozy shawl/collar + crisp white ruffled front apron + ribbon bow on back
 		var shawl := SphereMesh.new(); shawl.radius = 0.28; shawl.height = 0.24; shawl.radial_segments = 12; shawl.rings = 6
 		add_mesh(torso, shawl, hat_mat, Vector3(0, 0.54, 0), Vector3.ZERO, Vector3(1.12, 0.72, 0.96))
 		var apron := CylinderMesh.new(); apron.top_radius = 0.22; apron.bottom_radius = 0.34; apron.height = 0.38; apron.radial_segments = 12
@@ -1054,19 +1147,41 @@ static func create_npc_rig(role: String) -> Dictionary:
 
 	# Handheld Signature Props!
 	if role == "mayor":
-		# Rolled parchment town charter with red wax ribbon in right hand
 		var scroll := CylinderMesh.new(); scroll.top_radius = 0.048; scroll.bottom_radius = 0.048; scroll.height = 0.42; scroll.radial_segments = 8
 		add_mesh(right_arm, scroll, cream_mat, Vector3(0, -0.36, 0.16), Vector3(72, 10, 0))
 		var rib := CylinderMesh.new(); rib.top_radius = 0.054; rib.bottom_radius = 0.054; rib.height = 0.06; rib.radial_segments = 8
 		add_mesh(right_arm, rib, accent_mat, Vector3(0, -0.36, 0.16), Vector3(72, 10, 0))
 	elif role == "smith":
-		# Heavy iron blacksmith forging hammer held proudly in right hand!
 		var ham := Node3D.new(); ham.position = Vector3(0.04, -0.35, 0.08); ham.rotation_degrees = Vector3(132, 0, -14)
 		var h_grip := CylinderMesh.new(); h_grip.top_radius = 0.034; h_grip.bottom_radius = 0.038; h_grip.height = 0.72; h_grip.radial_segments = 8
 		add_mesh(ham, h_grip, leather_mat, Vector3(0, 0.28, 0))
 		var h_head := BoxMesh.new(); h_head.size = Vector3(0.20, 0.20, 0.40)
 		add_mesh(ham, h_head, iron_mat, Vector3(0, 0.64, 0))
 		right_arm.add_child(ham)
+	elif role == "lilian":
+		# Fresh berry pie on a wooden baking tray in right arm!
+		var tray := CylinderMesh.new(); tray.top_radius = 0.22; tray.bottom_radius = 0.20; tray.height = 0.05; tray.radial_segments = 12
+		add_mesh(right_arm, tray, make_cel_mat(Color("#b58044"), 0.16), Vector3(-0.04, -0.34, 0.22))
+		var pie := CylinderMesh.new(); pie.top_radius = 0.16; pie.bottom_radius = 0.18; pie.height = 0.08; pie.radial_segments = 10
+		add_mesh(right_arm, pie, make_cel_mat(Color("#e8ad52"), 0.22), Vector3(-0.04, -0.28, 0.22))
+		var jam := SphereMesh.new(); jam.radius = 0.08; jam.height = 0.06
+		add_mesh(right_arm, jam, make_cel_mat(Color("#d94356"), 0.26), Vector3(-0.04, -0.23, 0.22), Vector3.ZERO, Vector3.ONE, false)
+	elif role == "selena":
+		# Leather-bound Elemental Research Journal + glowing wind-teal crystal prism!
+		var book := BoxMesh.new(); book.size = Vector3(0.24, 0.06, 0.30)
+		add_mesh(left_arm, book, accent_mat, Vector3(0.06, -0.34, 0.20), Vector3(16, 12, 0))
+		var pages := BoxMesh.new(); pages.size = Vector3(0.21, 0.05, 0.27)
+		add_mesh(left_arm, pages, cream_mat, Vector3(0.06, -0.32, 0.20), Vector3(16, 12, 0))
+		var cry_m := StandardMaterial3D.new()
+		cry_m.albedo_color = Color("#5eead4"); cry_m.emission_enabled = true; cry_m.emission = Color("#5eead4")
+		cry_m.emission_energy_multiplier = 1.6; cry_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var cry := CylinderMesh.new(); cry.top_radius = 0.01; cry.bottom_radius = 0.07; cry.height = 0.22; cry.radial_segments = 5
+		add_mesh(right_arm, cry, cry_m, Vector3(0.0, -0.34, 0.16), Vector3(20, 0, -14), Vector3.ONE, false)
+	elif role == "freya":
+		# Ranger hunting bow held relaxed in left hand
+		var bow_m := make_cel_mat(Color("#8c582e"), 0.2)
+		var arc := TorusMesh.new(); arc.inner_radius = 0.36; arc.outer_radius = 0.41; arc.rings = 16; arc.ring_segments = 5
+		add_mesh(left_arm, arc, bow_m, Vector3(0.02, -0.34, 0.14), Vector3(0, 90, 0), Vector3(0.42, 1.0, 1.0))
 	else:
 		# Woven wooden basket with fresh golden bread loaves in left arm!
 		var bask := CylinderMesh.new(); bask.top_radius = 0.20; bask.bottom_radius = 0.15; bask.height = 0.22; bask.radial_segments = 10
@@ -1088,7 +1203,6 @@ static func create_npc_rig(role: String) -> Dictionary:
 	add_mesh(head, hair_back, hair_mat, Vector3(0, 0.23, -0.05))
 
 	if role == "mayor":
-		# Flowing chestnut side locks + wide pastoral felt mayor hat tilted softly back so eyes show clearly!
 		var lock := CapsuleMesh.new(); lock.radius = 0.085; lock.height = 0.36; lock.radial_segments = 8
 		add_mesh(head, lock, hair_mat, Vector3(-0.24, 0.08, 0.02), Vector3(0, 0, 14))
 		add_mesh(head, lock, hair_mat, Vector3(0.24, 0.08, 0.02), Vector3(0, 0, -14))
@@ -1103,13 +1217,42 @@ static func create_npc_rig(role: String) -> Dictionary:
 		add_mesh(hat, feather, accent_mat, Vector3(0.26, 0.22, -0.04), Vector3(-16, 0, -34))
 		head.add_child(hat)
 	elif role == "smith":
-		# Rugged smith's forged cap (tilted slightly back to show brows/eyes) + sculpted beard chin volume
 		var beard := SphereMesh.new(); beard.radius = 0.20; beard.height = 0.24; beard.radial_segments = 10; beard.rings = 5
 		add_mesh(head, beard, hair_mat, Vector3(0, 0.01, 0.14), Vector3.ZERO, Vector3(1.1, 0.9, 0.85))
 		var cap := SphereMesh.new(); cap.radius = 0.31; cap.height = 0.30; cap.radial_segments = 12; cap.rings = 6
 		add_mesh(head, cap, hat_mat, Vector3(0, 0.36, -0.06), Vector3(-14, 0, 0), Vector3(1.06, 0.82, 1.08))
 		var visor := BoxMesh.new(); visor.size = Vector3(0.32, 0.045, 0.16)
 		add_mesh(head, visor, hat_mat, Vector3(0, 0.33, 0.21), Vector3(-6, 0, 0))
+	elif role == "lilian":
+		# Warm golden-honey twin side braids + pastoral straw sunhat with orange ribbon!
+		var braid := CapsuleMesh.new(); braid.radius = 0.08; braid.height = 0.42; braid.radial_segments = 8
+		add_mesh(head, braid, hair_mat, Vector3(-0.23, 0.02, 0.04), Vector3(0, 0, 10))
+		add_mesh(head, braid, hair_mat, Vector3(0.23, 0.02, 0.04), Vector3(0, 0, -10))
+		var hat := Node3D.new(); hat.position = Vector3(0, 0.41, -0.05); hat.rotation_degrees.x = -18.0
+		var brim := CylinderMesh.new(); brim.top_radius = 0.30; brim.bottom_radius = 0.54; brim.height = 0.06; brim.radial_segments = 14
+		add_mesh(hat, brim, hat_mat, Vector3.ZERO)
+		var crown := SphereMesh.new(); crown.radius = 0.26; crown.height = 0.26; crown.radial_segments = 12; crown.rings = 5
+		add_mesh(hat, crown, hat_mat, Vector3(0, 0.10, 0))
+		var band := CylinderMesh.new(); band.top_radius = 0.27; band.bottom_radius = 0.28; band.height = 0.06; band.radial_segments = 12
+		add_mesh(hat, band, tunic_mat, Vector3(0, 0.04, 0))
+		head.add_child(hat)
+	elif role == "selena":
+		# Neat indigo scholar bob + slanted royal beret with gold tassel!
+		var lock := CapsuleMesh.new(); lock.radius = 0.082; lock.height = 0.34; lock.radial_segments = 8
+		add_mesh(head, lock, hair_mat, Vector3(-0.24, 0.09, 0.03), Vector3(0, 0, 8))
+		add_mesh(head, lock, hair_mat, Vector3(0.24, 0.09, 0.03), Vector3(0, 0, -8))
+		var beret := SphereMesh.new(); beret.radius = 0.32; beret.height = 0.24; beret.radial_segments = 14; beret.rings = 6
+		add_mesh(head, beret, accent_mat, Vector3(0.05, 0.41, -0.05), Vector3(-16, 0, -16), Vector3(1.12, 0.72, 1.08))
+		var pin := SphereMesh.new(); pin.radius = 0.055; pin.height = 0.09
+		add_mesh(head, pin, gold_mat, Vector3(0.22, 0.40, 0.10), Vector3.ZERO, Vector3.ONE, false)
+	elif role == "freya":
+		# Lively ranger high ponytail + leafy headband
+		var pony := CapsuleMesh.new(); pony.radius = 0.11; pony.height = 0.42; pony.radial_segments = 8
+		add_mesh(head, pony, hair_mat, Vector3(0.0, 0.34, -0.32), Vector3(44, 0, 0))
+		var band := TorusMesh.new(); band.inner_radius = 0.25; band.outer_radius = 0.30; band.rings = 14; band.ring_segments = 5
+		add_mesh(head, band, accent_mat, Vector3(0, 0.34, -0.02), Vector3(14, 0, 0))
+		var leaf := SphereMesh.new(); leaf.radius = 0.07; leaf.height = 0.18
+		add_mesh(head, leaf, make_cel_mat(Color("#7ed957"), 0.22), Vector3(0.26, 0.36, 0.04), Vector3(0, 0, -35), Vector3(0.7, 1.0, 0.4), false)
 	else:
 		# Innkeeper Mira: braided auburn bun + cream linen kerchief hairband!
 		var bun := SphereMesh.new(); bun.radius = 0.17; bun.height = 0.28; bun.radial_segments = 10; bun.rings = 6
@@ -1121,11 +1264,449 @@ static func create_npc_rig(role: String) -> Dictionary:
 
 	return {
 		"root": root,
+		"visual": visual,
 		"torso": torso,
 		"head": head,
 		"left_arm": left_arm,
 		"right_arm": right_arm,
+		"left_leg": left_leg,
+		"right_leg": right_leg,
 		"role": role,
 		"base_yaw": 0.0
 	}
+
+
+static func create_town_archway() -> Dictionary:
+	## Rustic Ghibli timber & stone entrance gate framing the road into expanded Elvia Town!
+	var root := Node3D.new()
+	var stone_mat := make_arch_mat(PainterlyTextures.get_stone_masonry_texture(), Color("#b4b2a8"), Vector2(1.4, 1.0), 0.10)
+	var timber_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#6a462c"), Vector2(1.0, 2.0), 0.12)
+	var roof_mat := make_arch_mat(PainterlyTextures.get_roof_shingle_texture(), Color("#c45c40"), Vector2(2.4, 1.0), 0.14)
+	var banner_mat := make_cel_mat(Color("#f4e8c4"), 0.18)
+	var accent_mat := make_cel_mat(Color("#548c4f"), 0.20)
+
+	var span := 4.8
+	for sx: float in [-span * 0.5, span * 0.5]:
+		var plinth := BoxMesh.new(); plinth.size = Vector3(0.76, 0.85, 0.76)
+		add_mesh(root, plinth, stone_mat, Vector3(sx, 0.42, 0.0))
+		var post := CylinderMesh.new(); post.top_radius = 0.20; post.bottom_radius = 0.24; post.height = 3.85; post.radial_segments = 8
+		add_mesh(root, post, timber_mat, Vector3(sx, 2.35, 0.0))
+		# Post collider (wide open road passage in center!)
+		var body := StaticBody3D.new()
+		body.collision_layer = 1 << 3
+		body.collision_mask = 0
+		body.set_meta("surface", "wood")
+		body.add_to_group("town_nav_source")
+		var col := CollisionShape3D.new()
+		var bsh := BoxShape3D.new(); bsh.size = Vector3(0.8, 3.8, 0.8)
+		col.shape = bsh
+		col.position = Vector3(sx, 1.9, 0.0)
+		body.add_child(col)
+		root.add_child(body)
+
+	var lintel := BoxMesh.new(); lintel.size = Vector3(span + 1.4, 0.34, 0.44)
+	add_mesh(root, lintel, timber_mat, Vector3(0.0, 4.10, 0.0))
+	var cap_roof := PrismMesh.new(); cap_roof.size = Vector3(1.15, 0.65, span + 1.75)
+	add_mesh(root, cap_roof, roof_mat, Vector3(0.0, 4.55, 0.0), Vector3(0.0, 90.0, 0.0))
+	var plaque := BoxMesh.new(); plaque.size = Vector3(2.2, 0.56, 0.10)
+	add_mesh(root, plaque, banner_mat, Vector3(0.0, 3.68, 0.0))
+	var crest := SphereMesh.new(); crest.radius = 0.14; crest.height = 0.20
+	add_mesh(root, crest, accent_mat, Vector3(-0.85, 3.68, 0.06), Vector3.ZERO, Vector3.ONE, false)
+	add_mesh(root, crest, accent_mat, Vector3(0.85, 3.68, 0.06), Vector3.ZERO, Vector3.ONE, false)
+
+	# Hanging warm lantern beneath the arch center
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.albedo_color = Color("#fff4c4"); glow_mat.emission_enabled = true
+	glow_mat.emission = Color("#ffb845"); glow_mat.emission_energy_multiplier = 2.0
+	glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var lant := BoxMesh.new(); lant.size = Vector3(0.28, 0.34, 0.28)
+	add_mesh(root, lant, glow_mat, Vector3(0.0, 3.16, 0.0), Vector3.ZERO, Vector3.ONE, false)
+	var light := OmniLight3D.new()
+	light.position = Vector3(0.0, 3.0, 0.0)
+	light.light_color = Color("#ffbe5e")
+	light.omni_range = 9.0
+	light.light_energy = 0.4
+	root.add_child(light)
+
+	return {"root": root, "light": light}
+
+
+static func create_farm_garden_reserve() -> Node3D:
+	## Reserved 6-plot Sunny Farm Garden right beside Lilian's Mill (Stage-2 farming ready!)
+	var root := Node3D.new()
+	var timber_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#785234"), Vector2(1.2, 1.2), 0.10)
+	var soil_mat := make_cel_mat(Color("#6b4a30"), 0.12)
+	var furrow_mat := make_cel_mat(Color("#543823"), 0.10)
+	var sprout_mat := make_cel_mat(Color("#6ec44d"), 0.22)
+	var iron_mat := make_cel_mat(Color("#434b57"), 0.25, 0.35)
+
+	# 2x3 raised wooden planter soil beds (6 plots matching system_farming_6plots!)
+	for row in 2:
+		for col_i in 3:
+			var px := (float(col_i) - 1.0) * 1.95
+			var pz := (float(row) - 0.5) * 1.65
+			var border := BoxMesh.new(); border.size = Vector3(1.64, 0.34, 1.30)
+			add_mesh(root, border, timber_mat, Vector3(px, 0.17, pz))
+			var soil := BoxMesh.new(); soil.size = Vector3(1.44, 0.28, 1.10)
+			add_mesh(root, soil, soil_mat, Vector3(px, 0.22, pz))
+			for f_i in [-0.30, 0.0, 0.30]:
+				var fur := BoxMesh.new(); fur.size = Vector3(1.28, 0.06, 0.13)
+				add_mesh(root, fur, furrow_mat, Vector3(px, 0.37, pz + f_i), Vector3.ZERO, Vector3.ONE, false)
+			if row == 0 and col_i == 0:
+				var leaf := SphereMesh.new(); leaf.radius = 0.12; leaf.height = 0.20
+				add_mesh(root, leaf, sprout_mat, Vector3(px - 0.25, 0.44, pz), Vector3.ZERO, Vector3(1.0, 0.7, 1.0), false)
+				add_mesh(root, leaf, sprout_mat, Vector3(px + 0.25, 0.44, pz + 0.15), Vector3.ZERO, Vector3(0.9, 0.7, 0.9), false)
+
+	# Low rustic timber fence along back & sides (open on plaza-facing east edge!)
+	var post_m := CylinderMesh.new(); post_m.top_radius = 0.07; post_m.bottom_radius = 0.08; post_m.height = 0.78; post_m.radial_segments = 6
+	var rail_x := BoxMesh.new(); rail_x.size = Vector3(6.4, 0.08, 0.07)
+	var rail_z := BoxMesh.new(); rail_z.size = Vector3(0.07, 0.08, 3.8)
+	for fx in [-3.15, -1.05, 1.05, 3.15]:
+		add_mesh(root, post_m, timber_mat, Vector3(fx, 0.39, 1.95))
+	add_mesh(root, rail_x, timber_mat, Vector3(0.0, 0.56, 1.95))
+	add_mesh(root, rail_x, timber_mat, Vector3(0.0, 0.30, 1.95))
+	for fz in [-1.85, 0.0, 1.95]:
+		add_mesh(root, post_m, timber_mat, Vector3(-3.15, 0.39, fz))
+	add_mesh(root, rail_z, timber_mat, Vector3(-3.15, 0.56, 0.05))
+	add_mesh(root, rail_z, timber_mat, Vector3(-3.15, 0.30, 0.05))
+
+	# Rainwater watering barrel beside the garden
+	_add_oak_barrel(root, Vector3(3.45, 0.0, 1.45), timber_mat, iron_mat)
+
+	# Keep NPCs from walking straight through the raised planter boxes (player can jump over!)
+	var nav_block := StaticBody3D.new()
+	nav_block.collision_layer = 1 << 4 # Layer 5 (jumpable by player, obstacle for NPC navmesh)
+	nav_block.collision_mask = 0
+	nav_block.set_meta("surface", "wood")
+	nav_block.add_to_group("town_nav_source")
+	var col := CollisionShape3D.new()
+	var bsh := BoxShape3D.new(); bsh.size = Vector3(6.5, 0.8, 3.9)
+	col.shape = bsh
+	col.position = Vector3(0.0, 0.4, 0.1)
+	nav_block.add_child(col)
+	root.add_child(nav_block)
+	return root
+
+
+static func create_plaza_bench() -> Node3D:
+	var root := Node3D.new()
+	var timber_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#7b5333"), Vector2(1.2, 1.0), 0.10)
+	var dark_wood := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#4e331f"), Vector2(1.0, 1.0), 0.08)
+	_add_wood_bench(root, Vector3.ZERO, 0.0, timber_mat, dark_wood)
+	var body := StaticBody3D.new()
+	body.collision_layer = 1 << 3
+	body.collision_mask = 0
+	body.set_meta("surface", "wood")
+	body.add_to_group("town_nav_source")
+	var col := CollisionShape3D.new()
+	var bsh := BoxShape3D.new(); bsh.size = Vector3(1.70, 0.75, 0.56)
+	col.shape = bsh
+	col.position = Vector3(0.0, 0.38, 0.0)
+	body.add_child(col)
+	root.add_child(body)
+	return root
+
+
+static func create_arch_bridge(bridge: Dictionary) -> Node3D:
+	## Wood-stone arch bridge driven 100% by WorldMath.sample_bridge_arch_y() (Single Source of Truth!)
+	## Root sits at Vector3(center.x, 0.0, center.y) rotated by yaw_deg so local Y == world Y!
+	var root := Node3D.new()
+	var c: Vector2 = bridge["center"]
+	root.position = Vector3(c.x, 0.0, c.y)
+	root.rotation_degrees.y = float(bridge["yaw_deg"])
+
+	var length := float(bridge["length"])
+	var width := float(bridge["width"])
+	var half_l := length * 0.5
+	var half_w := width * 0.5
+
+	var stone_mat := make_arch_mat(PainterlyTextures.get_stone_masonry_texture(), Color("#aba89e"), Vector2(2.0, 1.2), 0.12)
+	var plank_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#9c6e44"), Vector2(1.8, 1.0), 0.12)
+	var beam_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#5c3d24"), Vector2(1.4, 1.0), 0.10)
+	var iron_mat := make_cel_mat(Color("#39404a"), 0.25, 0.40)
+
+	# 1. Visual Arched Timber Planks (top face flush with WorldMath.sample_bridge_arch_y!)
+	var plank_count := 18
+	var plank_len := (length / float(plank_count)) * 0.92
+	var plank_thick := 0.11
+	var plank_mesh := BoxMesh.new()
+	plank_mesh.size = Vector3(width + 0.12, plank_thick, plank_len)
+	for i in plank_count:
+		var t := (float(i) + 0.5) / float(plank_count)
+		var lz := lerpf(-half_l, half_l, t)
+		var y_top := WorldMath.sample_bridge_arch_y(bridge, lz)
+		var y_prev := WorldMath.sample_bridge_arch_y(bridge, lz - 0.18)
+		var y_next := WorldMath.sample_bridge_arch_y(bridge, lz + 0.18)
+		var slope_x := rad_to_deg(atan2(y_prev - y_next, 0.36))
+		add_mesh(root, plank_mesh, plank_mat, Vector3(0.0, y_top - plank_thick * 0.5, lz), Vector3(slope_x, 0.0, 0.0))
+
+	# 2. Curved Stone Arch Side Ribs + Bank Stone Abutments anchoring cleanly into the riverbed
+	var segs := 10
+	for sx: float in [-half_w - 0.10, half_w + 0.10]:
+		for i in segs:
+			var z0 := lerpf(-half_l, half_l, float(i) / float(segs))
+			var z1 := lerpf(-half_l, half_l, float(i + 1) / float(segs))
+			var zm := (z0 + z1) * 0.5
+			var y0 := WorldMath.sample_bridge_arch_y(bridge, z0)
+			var y1 := WorldMath.sample_bridge_arch_y(bridge, z1)
+			var ym := (y0 + y1) * 0.5
+			var seg_len := Vector2(z1 - z0, y1 - y0).length()
+			var pitch := rad_to_deg(atan2(y0 - y1, z1 - z0))
+			var curb := BoxMesh.new(); curb.size = Vector3(0.24, 0.28, seg_len + 0.05)
+			add_mesh(root, curb, stone_mat, Vector3(sx, ym - 0.06, zm), Vector3(pitch, 0.0, 0.0))
+			# Top wooden handrail following exact same arch curve!
+			var rail := BoxMesh.new(); rail.size = Vector3(0.11, 0.10, seg_len + 0.04)
+			add_mesh(root, rail, beam_mat, Vector3(sx, ym + 0.86, zm), Vector3(pitch, 0.0, 0.0))
+			var mid_rail := BoxMesh.new(); mid_rail.size = Vector3(0.08, 0.07, seg_len + 0.04)
+			add_mesh(root, mid_rail, beam_mat, Vector3(sx, ym + 0.48, zm), Vector3(pitch, 0.0, 0.0))
+
+		# 5 Stone/Timber Railing Posts + End Stone Bollards anchored into banks
+		for p_idx in 5:
+			var lz := lerpf(-half_l, half_l, float(p_idx) / 4.0)
+			var py := WorldMath.sample_bridge_arch_y(bridge, lz)
+			if p_idx == 0 or p_idx == 4:
+				var bollard := BoxMesh.new(); bollard.size = Vector3(0.46, 1.55, 0.46)
+				add_mesh(root, bollard, stone_mat, Vector3(sx, py + 0.16, lz))
+				var cap := BoxMesh.new(); cap.size = Vector3(0.54, 0.14, 0.54)
+				add_mesh(root, cap, stone_mat, Vector3(sx, py + 0.98, lz))
+			else:
+				var post := BoxMesh.new(); post.size = Vector3(0.14, 0.96, 0.14)
+				add_mesh(root, post, beam_mat, Vector3(sx, py + 0.44, lz))
+				var band := BoxMesh.new(); band.size = Vector3(0.16, 0.06, 0.16)
+				add_mesh(root, band, iron_mat, Vector3(sx, py + 0.84, lz), Vector3.ZERO, Vector3.ONE, false)
+
+	# Heavy stone bridge abutments anchoring both ends into the sloping banks
+	for ez: float in [-half_l + 0.45, half_l - 0.45]:
+		var abut := BoxMesh.new(); abut.size = Vector3(width + 0.65, 1.30, 1.05)
+		add_mesh(root, abut, stone_mat, Vector3(0.0, float(bridge["base_y"]) - 0.68, ez))
+
+	# 3. Exact Curved Walkable Deck Collision Mesh (Layer 1 + "town_nav_source" for NavigationRegion3D!)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var nav_segs := 16
+	var nav_half_l := half_l + 0.45 # Overlap gently with ground at both mouths for seamless navmesh stitching!
+	var nav_half_w := half_w - 0.05
+	for i in nav_segs:
+		var z0 := lerpf(-nav_half_l, nav_half_l, float(i) / float(nav_segs))
+		var z1 := lerpf(-nav_half_l, nav_half_l, float(i + 1) / float(nav_segs))
+		var y0 := WorldMath.sample_bridge_arch_y(bridge, z0)
+		var y1 := WorldMath.sample_bridge_arch_y(bridge, z1)
+		var p00 := Vector3(-nav_half_w, y0, z0)
+		var p10 := Vector3(nav_half_w, y0, z0)
+		var p11 := Vector3(nav_half_w, y1, z1)
+		var p01 := Vector3(-nav_half_w, y1, z1)
+		# CW winding viewed from +Y matches WorldBuilder terrain mesh (+Y outward normal!)
+		st.set_normal(Vector3.UP); st.add_vertex(p00)
+		st.set_normal(Vector3.UP); st.add_vertex(p10)
+		st.set_normal(Vector3.UP); st.add_vertex(p11)
+		st.set_normal(Vector3.UP); st.add_vertex(p00)
+		st.set_normal(Vector3.UP); st.add_vertex(p11)
+		st.set_normal(Vector3.UP); st.add_vertex(p01)
+	var deck_mesh := st.commit()
+	var walk_body := StaticBody3D.new()
+	walk_body.name = "BridgeWalkDeck"
+	walk_body.collision_layer = 1
+	walk_body.collision_mask = 0
+	walk_body.set_meta("surface", "wood")
+	walk_body.add_to_group("town_nav_source")
+	var walk_col := CollisionShape3D.new()
+	walk_col.shape = deck_mesh.create_trimesh_shape()
+	walk_body.add_child(walk_col)
+	root.add_child(walk_body)
+
+	# 4. Side Railing Solid Barriers (Layer 4 + "town_nav_source") keeping Hero & NPCs safely inside deck
+	var rail_body := StaticBody3D.new()
+	rail_body.name = "BridgeRailings"
+	rail_body.collision_layer = 1 << 3
+	rail_body.collision_mask = 0
+	rail_body.set_meta("surface", "wood")
+	rail_body.add_to_group("town_nav_source")
+	for sx: float in [-half_w - 0.16, half_w + 0.16]:
+		var rcol := CollisionShape3D.new()
+		var rbox := BoxShape3D.new()
+		rbox.size = Vector3(0.30, 1.80, length + 0.25)
+		rcol.shape = rbox
+		rcol.position = Vector3(sx, float(bridge["base_y"]) + 0.90, 0.0)
+		rail_body.add_child(rcol)
+	root.add_child(rail_body)
+
+	return root
+
+
+static func create_umbrella_tea_table(stripe_col: Color = Color("#c85242")) -> Node3D:
+	## Pelican-Town Inn outdoor cafe tea table with striped sun umbrella, teapot, cups & 2 chairs!
+	var root := Node3D.new()
+	var timber_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#8c5e38"), Vector2(1.2, 1.2), 0.12)
+	var dark_wood := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#593a22"), Vector2(1.0, 1.0), 0.10)
+	var cloth_a := make_cel_mat(stripe_col, 0.20)
+	var cloth_b := make_cel_mat(Color("#f7efd8"), 0.18)
+	var tea_mat := make_cel_mat(Color("#e8f0f2"), 0.32, 0.15)
+	var leaf_mat := make_cel_mat(Color("#69b856"), 0.22)
+
+	root.add_child(make_drop_shadow(1.85, 1.65))
+	# Round cafe table + pedestal
+	var top := CylinderMesh.new(); top.top_radius = 0.72; top.bottom_radius = 0.72; top.height = 0.09; top.radial_segments = 12
+	add_mesh(root, top, timber_mat, Vector3(0, 0.76, 0))
+	var leg := CylinderMesh.new(); leg.top_radius = 0.10; leg.bottom_radius = 0.26; leg.height = 0.74; leg.radial_segments = 10
+	add_mesh(root, leg, dark_wood, Vector3(0, 0.37, 0))
+
+	# Teapot & 2 teacups on the table
+	var pot := SphereMesh.new(); pot.radius = 0.12; pot.height = 0.20; pot.radial_segments = 8; pot.rings = 5
+	add_mesh(root, pot, tea_mat, Vector3(0.24, 0.89, 0.14), Vector3.ZERO, Vector3.ONE, false)
+	var cup := CylinderMesh.new(); cup.top_radius = 0.065; cup.bottom_radius = 0.05; cup.height = 0.09; cup.radial_segments = 8
+	add_mesh(root, cup, tea_mat, Vector3(-0.28, 0.85, 0.18), Vector3.ZERO, Vector3.ONE, false)
+	add_mesh(root, cup, leaf_mat, Vector3(0.18, 0.85, -0.26), Vector3.ZERO, Vector3.ONE, false)
+
+	# Tall wooden sun-umbrella pole + 8 alternating pastel-striped fabric panels
+	var pole := CylinderMesh.new(); pole.top_radius = 0.045; pole.bottom_radius = 0.055; pole.height = 2.65; pole.radial_segments = 8
+	add_mesh(root, pole, dark_wood, Vector3(0, 1.38, 0))
+	var finial := SphereMesh.new(); finial.radius = 0.09; finial.height = 0.16
+	add_mesh(root, finial, dark_wood, Vector3(0, 2.74, 0), Vector3.ZERO, Vector3.ONE, false)
+
+	var panel_m := PrismMesh.new(); panel_m.size = Vector3(1.18, 0.06, 1.48)
+	for si in 8:
+		var ang := float(si) * TAU / 8.0
+		var piv := Node3D.new()
+		piv.position = Vector3(0.0, 2.62, 0.0)
+		piv.rotation.y = ang
+		add_mesh(piv, panel_m, cloth_a if si % 2 == 0 else cloth_b, Vector3(0.0, -0.18, 0.72), Vector3(16.0, 0.0, 0.0))
+		root.add_child(piv)
+
+	# 2 Cozy wooden chairs with backrests flanking the table
+	for side_dir: float in [-1.0, 1.0]:
+		var ch := Node3D.new()
+		ch.position = Vector3(side_dir * 1.08, 0.0, 0.0)
+		ch.rotation_degrees.y = -side_dir * 90.0
+		var seat := BoxMesh.new(); seat.size = Vector3(0.50, 0.08, 0.48)
+		add_mesh(ch, seat, timber_mat, Vector3(0, 0.44, 0))
+		var back := BoxMesh.new(); back.size = Vector3(0.50, 0.50, 0.08)
+		add_mesh(ch, back, dark_wood, Vector3(0, 0.72, -0.20))
+		var cleg := BoxMesh.new(); cleg.size = Vector3(0.08, 0.44, 0.08)
+		for cx in [-0.18, 0.18]:
+			for cz in [-0.18, 0.18]:
+				add_mesh(ch, cleg, dark_wood, Vector3(cx, 0.22, cz))
+		root.add_child(ch)
+
+	# Solid obstacle collider for Player & TownNavRegion
+	var body := StaticBody3D.new()
+	body.collision_layer = 1 << 3
+	body.collision_mask = 0
+	body.set_meta("surface", "wood")
+	body.add_to_group("town_nav_source")
+	var col := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new(); cyl.radius = 1.25; cyl.height = 2.6
+	col.shape = cyl; col.position.y = 1.3
+	body.add_child(col)
+	root.add_child(body)
+	return root
+
+
+static func create_flowerbed_planter(length: float = 2.6, width: float = 1.0, use_stone: bool = true) -> Node3D:
+	## Low Pelican-Town blooming flowerbed planter (stone or timber curb + lush soil & colorful blossoms!)
+	var root := Node3D.new()
+	var curb_mat := make_arch_mat(PainterlyTextures.get_stone_masonry_texture(), Color("#b4b2a8"), Vector2(2.0, 0.6), 0.10) if use_stone \
+		else make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#785234"), Vector2(1.5, 0.6), 0.10)
+	var soil_mat := make_cel_mat(Color("#5e422b"), 0.10)
+	var leaf_mat := make_cel_mat(Color("#549648"), 0.18)
+	var bloom_cols := [Color("#f7df5e"), Color("#f2766b"), Color("#82c8f5"), Color("#d69af2"), Color("#fff7db")]
+
+	var curb := BoxMesh.new(); curb.size = Vector3(length, 0.34, width)
+	add_mesh(root, curb, curb_mat, Vector3(0, 0.17, 0))
+	var soil := BoxMesh.new(); soil.size = Vector3(length - 0.24, 0.28, width - 0.24)
+	add_mesh(root, soil, soil_mat, Vector3(0, 0.22, 0))
+
+	var tuft := SphereMesh.new(); tuft.radius = 0.20; tuft.height = 0.28; tuft.radial_segments = 7; tuft.rings = 4
+	var fl := SphereMesh.new(); fl.radius = 0.095; fl.height = 0.14; fl.radial_segments = 6; fl.rings = 3
+	var count := maxi(3, int(round(length * 2.1)))
+	for i in count:
+		var fx := lerpf(-length * 0.38, length * 0.38, float(i) / float(maxi(1, count - 1)))
+		var fz := (0.14 if i % 2 == 0 else -0.14) * minf(1.0, width)
+		add_mesh(root, tuft, leaf_mat, Vector3(fx, 0.38, fz), Vector3.ZERO, Vector3(1.1, 0.82, 1.1), false)
+		var bmat := make_cel_mat(bloom_cols[i % bloom_cols.size()], 0.24)
+		add_mesh(root, fl, bmat, Vector3(fx + 0.08, 0.50, fz + 0.06), Vector3.ZERO, Vector3.ONE, false)
+		var bmat2 := make_cel_mat(bloom_cols[(i + 2) % bloom_cols.size()], 0.24)
+		add_mesh(root, fl, bmat2, Vector3(fx - 0.09, 0.48, fz - 0.07), Vector3.ZERO, Vector3.ONE, false)
+
+	var body := StaticBody3D.new()
+	body.collision_layer = 1 << 4 # Jumpable by player, solid obstacle for NPC navmesh
+	body.collision_mask = 0
+	body.set_meta("surface", "stone" if use_stone else "wood")
+	body.add_to_group("town_nav_source")
+	var col := CollisionShape3D.new()
+	var bsh := BoxShape3D.new(); bsh.size = Vector3(length + 0.08, 0.60, width + 0.08)
+	col.shape = bsh; col.position.y = 0.30
+	body.add_child(col)
+	root.add_child(body)
+	return root
+
+
+static func create_well_flowerbed_ring(radius: float = 3.2) -> Node3D:
+	## 4 curved corner flowerbed planters framing the Central Mossy Stone Well (wide N/S/E/W walkways!)
+	var root := Node3D.new()
+	for idx in 4:
+		var ang_deg := 45.0 + float(idx) * 90.0
+		var rad := deg_to_rad(ang_deg)
+		var planter := create_flowerbed_planter(2.15, 0.78, true)
+		planter.position = Vector3(cos(rad) * radius, 0.0, sin(rad) * radius)
+		planter.rotation_degrees.y = -ang_deg + 90.0
+		root.add_child(planter)
+	return root
+
+
+static func create_rustic_fence_segment(length: float = 4.2, add_collider: bool = true) -> Node3D:
+	## Split-rail pastoral wooden fence segment for farms, cottage yards & lane bends
+	var root := Node3D.new()
+	var timber_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#7d5636"), Vector2(1.4, 1.0), 0.10)
+	var post_m := CylinderMesh.new(); post_m.top_radius = 0.075; post_m.bottom_radius = 0.088; post_m.height = 0.86; post_m.radial_segments = 6
+	var posts := maxi(2, int(round(length / 1.9)) + 1)
+	for i in posts:
+		var px := lerpf(-length * 0.5, length * 0.5, float(i) / float(posts - 1))
+		add_mesh(root, post_m, timber_mat, Vector3(px, 0.43, 0.0))
+	var rail := BoxMesh.new(); rail.size = Vector3(length + 0.06, 0.085, 0.075)
+	add_mesh(root, rail, timber_mat, Vector3(0.0, 0.64, 0.0))
+	add_mesh(root, rail, timber_mat, Vector3(0.0, 0.34, 0.0))
+
+	if add_collider:
+		var body := StaticBody3D.new()
+		body.collision_layer = 1 << 4 # Jumpable low fence for Hero, clean barrier for NPCs!
+		body.collision_mask = 0
+		body.set_meta("surface", "wood")
+		body.add_to_group("town_nav_source")
+		var col := CollisionShape3D.new()
+		var bsh := BoxShape3D.new(); bsh.size = Vector3(length + 0.15, 0.90, 0.28)
+		col.shape = bsh; col.position.y = 0.45
+		body.add_child(col)
+		root.add_child(body)
+	return root
+
+
+static func create_barrel_cluster(variant: int = 0) -> Node3D:
+	## Cozy oak barrels + wooden supply crate tucked outside cottages & shops
+	var root := Node3D.new()
+	var timber_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#785032"), Vector2(1.0, 1.0), 0.12)
+	var crate_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#9c7244"), Vector2(1.0, 1.0), 0.12)
+	var iron_mat := make_cel_mat(Color("#3b414a"), 0.25, 0.40)
+
+	_add_oak_barrel(root, Vector3(-0.34, 0.0, 0.10), timber_mat, iron_mat)
+	_add_oak_barrel(root, Vector3(0.32, 0.0, -0.18), timber_mat, iron_mat)
+	if variant % 2 == 0:
+		var crate := BoxMesh.new(); crate.size = Vector3(0.68, 0.62, 0.68)
+		add_mesh(root, crate, crate_mat, Vector3(0.28, 0.31, 0.48), Vector3(0, 18, 0))
+	else:
+		var sack_mat := make_cel_mat(Color("#eadbb8"), 0.14)
+		var sack := SphereMesh.new(); sack.radius = 0.32; sack.height = 0.58; sack.radial_segments = 8; sack.rings = 5
+		add_mesh(root, sack, sack_mat, Vector3(0.25, 0.29, 0.46), Vector3(8, 0, -10))
+
+	var body := StaticBody3D.new()
+	body.collision_layer = 1 << 3
+	body.collision_mask = 0
+	body.set_meta("surface", "wood")
+	body.add_to_group("town_nav_source")
+	var col := CollisionShape3D.new()
+	var bsh := BoxShape3D.new(); bsh.size = Vector3(1.35, 0.90, 1.25)
+	col.shape = bsh; col.position = Vector3(0.05, 0.45, 0.15)
+	body.add_child(col)
+	root.add_child(body)
+	return root
+
 

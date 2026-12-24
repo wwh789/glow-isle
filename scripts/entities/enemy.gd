@@ -6,7 +6,7 @@ extends Node3D
 ## - Lv.2 野蜂 (active aggro + red diamond '!' + hive group aggro + winged lunge slash)
 ## - Lv.3 精英蜂王 (mini-boss with red ground charge telegraph!)
 
-signal damaged(world_pos: Vector3, amount: int, is_crit: bool)
+signal damaged(world_pos: Vector3, amount: int, is_crit: bool, elem_relation: String, atk_element: String)
 signal died(enemy: EnemyActor, world_pos: Vector3, xp_gain: int, gold_gain: int, drops: Array)
 signal alerted(enemy: EnemyActor)
 
@@ -14,6 +14,8 @@ var kind: String = "meadow_slime"
 var display_name: String = "草甸史莱姆"
 var enemy_level: int = 1
 var hive_group: String = ""
+var element: String = "none"
+var is_boss: bool = false
 
 var max_hp: float = 45.0
 var hp: float = 45.0
@@ -68,6 +70,8 @@ func setup(
 	_hive_notify_cb = hive_notify_cb
 	_player_hit_cb = player_hit_cb
 	_anim_phase = randf_range(0.0, TAU)
+	element = "none"
+	is_boss = false
 
 	match kind:
 		"meadow_slime":
@@ -93,6 +97,7 @@ func setup(
 		"hornet_queen":
 			display_name = "精英蜂王"
 			enemy_level = 3
+			is_boss = true
 			max_hp = 200.0
 			atk = 20.0
 			move_speed = 4.6
@@ -100,6 +105,22 @@ func setup(
 			aggro_radius = 13.5
 			is_active_aggro = true
 			hover_height = 1.55
+		_:
+			# Load v0.6.0+ elemental monsters & bosses seamlessly from GameState.MONSTER_DB!
+			if GameState.MONSTER_DB.has(kind):
+				var cfg: Dictionary = GameState.MONSTER_DB[kind]
+				var st: Dictionary = cfg.get("stats", {})
+				display_name = String(cfg.get("name", kind))
+				enemy_level = int(cfg.get("level", 4))
+				is_boss = bool(cfg.get("is_boss", false))
+				element = String(cfg.get("element", "none"))
+				max_hp = float(st.get("max_hp", 100.0))
+				atk = float(st.get("atk", 16.0))
+				move_speed = float(st.get("move_speed", 3.4))
+				aggro_radius = float(st.get("aggro_range", 10.0))
+				hit_radius = 1.35 if is_boss else 0.78
+				is_active_aggro = true
+				hover_height = 1.35 if element == "wind" else 0.0
 
 	hp = max_hp
 	home_pos = Vector3(spawn_xz.x, WorldMath.get_height(spawn_xz.x, spawn_xz.y), spawn_xz.y)
@@ -111,12 +132,14 @@ func _build_3d_model() -> void:
 	_visual = Node3D.new()
 	add_child(_visual)
 
-	if kind == "meadow_slime":
-		_shadow = StyleFactory.make_drop_shadow(0.68, 0.56)
+	if kind == "meadow_slime" or (kind != "wild_bee" and kind != "hornet_queen" and hover_height <= 0.1):
+		var scl := 1.45 if is_boss else 1.0
+		_shadow = StyleFactory.make_drop_shadow(0.68 * scl, 0.56 * scl)
 		add_child(_shadow)
 
-		var jelly_mat := StyleFactory.make_translucent_mat(Color("#47d4a5"), 0.76)
-		var core_mat := StyleFactory.make_cel_mat(Color("#1f8c6c"), 0.3)
+		var base_col := Color("#47d4a5") if kind == "meadow_slime" else GameState.get_element_color(element, Color("#47d4a5"))
+		var jelly_mat := StyleFactory.make_translucent_mat(base_col, 0.78)
+		var core_mat := StyleFactory.make_cel_mat(base_col.darkened(0.42), 0.3)
 		var eye_mat := StyleFactory.make_cel_mat(Color("#142622"), 0.05)
 		var gloss_mat := StandardMaterial3D.new()
 		gloss_mat.albedo_color = Color(1, 1, 1, 0.8)
@@ -124,32 +147,37 @@ func _build_3d_model() -> void:
 		gloss_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_flash_mats.append_array([jelly_mat, core_mat])
 
+		var body_root := Node3D.new()
+		body_root.scale = Vector3.ONE * scl
+		_visual.add_child(body_root)
+
 		# Inner jelly nucleus
 		var core := SphereMesh.new()
 		core.radius = 0.28; core.height = 0.44; core.radial_segments = 8; core.rings = 4
-		StyleFactory.add_mesh(_visual, core, core_mat, Vector3(0, 0.34, 0), Vector3.ZERO, Vector3.ONE, false)
+		StyleFactory.add_mesh(body_root, core, core_mat, Vector3(0, 0.34, 0), Vector3.ZERO, Vector3.ONE, false)
 
 		# Rounded bouncy translucent outer dome
 		var dome := SphereMesh.new()
 		dome.radius = 0.62; dome.height = 0.96; dome.radial_segments = 12; dome.rings = 6
-		StyleFactory.add_mesh(_visual, dome, jelly_mat, Vector3(0, 0.42, 0), Vector3.ZERO, Vector3(1.08, 0.84, 1.08))
+		StyleFactory.add_mesh(body_root, dome, jelly_mat, Vector3(0, 0.42, 0), Vector3.ZERO, Vector3(1.08, 0.84, 1.08))
 
 		# Cute eyes facing +Z
 		var eye := SphereMesh.new()
 		eye.radius = 0.085; eye.height = 0.17; eye.radial_segments = 6; eye.rings = 4
-		StyleFactory.add_mesh(_visual, eye, eye_mat, Vector3(-0.2, 0.44, 0.56), Vector3.ZERO, Vector3.ONE, false)
-		StyleFactory.add_mesh(_visual, eye, eye_mat, Vector3(0.2, 0.44, 0.56), Vector3.ZERO, Vector3.ONE, false)
+		StyleFactory.add_mesh(body_root, eye, eye_mat, Vector3(-0.2, 0.44, 0.56), Vector3.ZERO, Vector3.ONE, false)
+		StyleFactory.add_mesh(body_root, eye, eye_mat, Vector3(0.2, 0.44, 0.56), Vector3.ZERO, Vector3.ONE, false)
 		var glint := SphereMesh.new()
 		glint.radius = 0.09; glint.height = 0.12
-		StyleFactory.add_mesh(_visual, glint, gloss_mat, Vector3(-0.24, 0.66, 0.32), Vector3.ZERO, Vector3(1.4, 0.8, 0.8), false)
+		StyleFactory.add_mesh(body_root, glint, gloss_mat, Vector3(-0.24, 0.66, 0.32), Vector3.ZERO, Vector3(1.4, 0.8, 0.8), false)
 		return
 
-	# Wild Bee or Elite Hornet Queen
-	var scl := 1.22 if kind == "hornet_queen" else 0.72
+	# Wild Bee, Elite Hornet Queen, or Airborne Elemental Spirit/Boss
+	var scl := 1.22 if (kind == "hornet_queen" or is_boss) else 0.72
 	_shadow = StyleFactory.make_drop_shadow(0.62 * scl, 0.52 * scl)
 	add_child(_shadow)
 
-	var amber_mat := StyleFactory.make_cel_mat(Color("#e89a2c") if kind == "wild_bee" else Color("#d96b27"), 0.28)
+	var body_col := Color("#e89a2c") if kind == "wild_bee" else (Color("#d96b27") if kind == "hornet_queen" else GameState.get_element_color(element, Color("#5eead4")))
+	var amber_mat := StyleFactory.make_cel_mat(body_col, 0.28)
 	var stripe_mat := StyleFactory.make_cel_mat(Color("#38261a"), 0.1)
 	var eye_mat := StyleFactory.make_cel_mat(Color("#1f1714"), 0.25)
 	var wing_mat := StyleFactory.make_translucent_mat(Color("#eaf7ff"), 0.58)
@@ -183,8 +211,8 @@ func _build_3d_model() -> void:
 	StyleFactory.add_mesh(body_root, eye, eye_mat, Vector3(-0.15, 0.14, 0.52), Vector3.ZERO, Vector3.ONE, false)
 	StyleFactory.add_mesh(body_root, eye, eye_mat, Vector3(0.15, 0.14, 0.52), Vector3.ZERO, Vector3.ONE, false)
 
-	# Royal gold crown for Lv.3 Elite Hornet Queen
-	if kind == "hornet_queen":
+	# Royal gold crown for Bosses
+	if kind == "hornet_queen" or is_boss:
 		var crown_mat := StyleFactory.make_cel_mat(Color("#ffd84d"), 0.5, 0.35)
 		var cr := CylinderMesh.new()
 		cr.top_radius = 0.22; cr.bottom_radius = 0.16; cr.height = 0.18; cr.radial_segments = 6
@@ -204,7 +232,7 @@ func _build_3d_model() -> void:
 
 
 func get_hud_anchor() -> Vector3:
-	return position + Vector3(0.0, hover_height + (1.85 if kind == "hornet_queen" else 1.25), 0.0)
+	return position + Vector3(0.0, hover_height + (1.85 if (kind == "hornet_queen" or is_boss) else 1.25), 0.0)
 
 
 func trigger_aggro(propagate_hive: bool = true) -> void:
@@ -227,10 +255,13 @@ func _clear_aggro() -> void:
 		GameState.active_aggro_count = maxi(0, GameState.active_aggro_count - 1)
 
 
-func take_hit(amount: float, knock_vec: Vector3, is_crit: bool, slow_sec: float = 0.0) -> void:
+func take_hit(amount: float, knock_vec: Vector3, is_crit: bool, slow_sec: float = 0.0, attack_element: String = "none") -> void:
 	if not alive:
 		return
-	var dmg := roundi(amount)
+	var elem_info := GameState.get_element_damage_info(attack_element, element)
+	var mult := float(elem_info["mult"])
+	var relation := String(elem_info["relation"])
+	var dmg := maxi(1, roundi(amount * mult))
 	hp = maxf(0.0, hp - float(dmg))
 	_hit_flash_timer = 0.085
 	_stagger_timer = 0.14
@@ -242,13 +273,13 @@ func take_hit(amount: float, knock_vec: Vector3, is_crit: bool, slow_sec: float 
 		m.set_shader_parameter("hit_flash", 1.0)
 	_visual.scale = Vector3(1.24, 0.78, 1.24)
 
-	if kind == "meadow_slime":
+	if kind == "meadow_slime" or hover_height <= 0.1:
 		AudioSynth.play_hit_slime()
 	else:
 		AudioSynth.play_hit_bee()
 
 	trigger_aggro(true)
-	damaged.emit(get_hud_anchor(), dmg, is_crit)
+	damaged.emit(get_hud_anchor(), dmg, is_crit, relation, attack_element)
 
 	if hp <= 0.0:
 		_die()
@@ -258,10 +289,10 @@ func _die() -> void:
 	alive = false
 	_clear_aggro()
 	visible = false
-	respawn_timer = 26.0 if kind != "hornet_queen" else 48.0
+	respawn_timer = 26.0 if not is_boss else 48.0
 
 	if _vfx != null:
-		var pop_col := Color("#5ef0ba") if kind == "meadow_slime" else Color("#ffbb42")
+		var pop_col := Color("#5ef0ba") if kind == "meadow_slime" else (Color("#ffbb42") if element == "none" else GameState.get_element_color(element, Color("#ffbb42")))
 		_vfx.spawn_burst(position + Vector3(0, hover_height + 0.5, 0), pop_col, 14, 5.4, 9.0, 1.05)
 
 	var bonus := GameState.get_drop_rate_bonus()
@@ -281,11 +312,24 @@ func _die() -> void:
 			drops.append({"id": "bee_stinger", "count": 1})
 		if randf() < (0.25 + bonus):
 			drops.append({"id": "bee_crystal", "count": 1})
-	else:
+	elif kind == "hornet_queen":
 		xp_gain = 60
 		gold_gain = 14
 		drops.append({"id": "bee_crystal", "count": 1})
 		drops.append({"id": "bee_stinger", "count": 2})
+	elif GameState.MONSTER_DB.has(kind):
+		var rew: Dictionary = (GameState.MONSTER_DB[kind] as Dictionary).get("rewards", {})
+		xp_gain = int(rew.get("exp", 30))
+		gold_gain = int(rew.get("gold", 5))
+		for d_v in rew.get("drops", []):
+			if typeof(d_v) != TYPE_DICTIONARY:
+				continue
+			var d_entry: Dictionary = d_v as Dictionary
+			var ch := float(d_entry.get("chance", 1.0))
+			if ch >= 1.0 or randf() < (ch + bonus):
+				var lo := int(d_entry.get("min", 1))
+				var hi := maxi(lo, int(d_entry.get("max", lo)))
+				drops.append({"id": String(d_entry.get("item_id", "")), "count": randi_range(lo, hi)})
 
 	died.emit(self, position, xp_gain, gold_gain, drops)
 

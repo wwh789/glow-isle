@@ -8,7 +8,9 @@ uniform sampler2D splat_map : filter_linear, repeat_disable;
 
 uniform vec2 cam_focus_xz = vec2(0.0, 12.0);
 uniform vec2 patch_size = vec2(32.0, 26.0);
-uniform float world_size = 120.0;
+uniform vec2 world_min = vec2(-60.0, -108.0);
+uniform vec2 world_max = vec2(108.0, 60.0);
+uniform float world_size = 168.0;
 uniform float height_min = -4.0;
 uniform float height_range = 8.0;
 
@@ -76,26 +78,31 @@ void vertex() {
 	world_xz += (vec2(j1, j2) - 0.5) * 0.24;
 	v_cell_var = j1;
 
-	vec2 map_uv = clamp((world_xz + world_size * 0.5) / world_size, 0.0, 1.0);
+	vec2 map_uv = clamp((world_xz - world_min) / world_size, 0.0, 1.0);
 	vec4 h_samp = textureLod(height_map, map_uv, 0.0);
 	vec4 splat = textureLod(splat_map, map_uv, 0.0);
 
 	float wy = height_min + h_samp.r * height_range;
 	v_world_base = vec3(world_xz.x, wy, world_xz.y);
 
-	// Smoothly clear dirt roads, Elvia Town plaza, and outer world rim
+	// Smoothly clear dirt roads, cobblestone paths, creek bed/banks, and outer world rim!
 	float road_clear = 1.0 - smoothstep(0.16, 0.44, splat.r);
-	float plaza_clear = 1.0 - smoothstep(0.04, 0.22, splat.g);
-	float rim_clear = 1.0 - smoothstep(53.0, 56.5, max(abs(world_xz.x), abs(world_xz.y)));
-	float density = road_clear * plaza_clear * rim_clear;
+	float cobble_clear = 1.0 - smoothstep(0.05, 0.24, splat.g);
+	float creek_clear = 1.0 - smoothstep(0.04, 0.22, splat.a);
+	float edge_x = min(world_xz.x - world_min.x, world_max.x - world_xz.x);
+	float edge_z = min(world_xz.y - world_min.y, world_max.y - world_xz.y);
+	float rim_clear = smoothstep(2.8, 6.2, min(edge_x, edge_z));
+	float density = road_clear * cobble_clear * creek_clear * rim_clear;
+
+	// Inside Elvia Town (h_samp.a == lawn mask), trim meadow grass into a neat Pelican-Town lawn (~58% height!)
+	float lawn_trim = mix(1.0, 0.58, h_samp.a);
 
 	// Cloud shadow mask synced with terrain_meadow.gdshader
 	float cloud = sample_cloud_shadow(world_xz);
 	v_cloud = cloud;
 
-	// Slight organic height reduction inside deep cloud shade (keeps occasional tall sunlit flecks!)
 	float shade_trim = mix(1.0, 0.72 + step(0.82, j2) * 0.32, cloud * cloud_strength);
-	float final_scale = base_scale * density * shade_trim * (0.82 + j2 * 0.38);
+	float final_scale = base_scale * density * shade_trim * lawn_trim * (0.82 + j2 * 0.38);
 
 	// Rotate local tuft around Y and scale cleanly
 	float cy = cos(yaw);
@@ -111,13 +118,12 @@ void vertex() {
 	v_height_t = clamp(1.0 - UV.y, 0.0, 1.0);
 	float bend = v_height_t * v_height_t;
 
-	// Cohesive painterly diagonal wind sweep (leaning gracefully like reference!)
+	// Cohesive painterly diagonal wind sweep
 	float wave1 = sin(world_xz.x * 0.24 + world_xz.y * 0.18 - TIME * 2.35);
 	float wave2 = sin(world_xz.x * 0.58 - world_xz.y * 0.36 - TIME * 3.9) * 0.34;
 	float gust = wave1 + wave2;
 	v_gust = gust * 0.5 + 0.5;
 
-	// Persistent soft diagonal wind lean (-X, -Z) + animated gust ripple
 	vec3 wind_off = vec3(
 		(-0.22 + gust * wind_strength) * bend * final_scale,
 		-abs(gust) * 0.05 * bend * final_scale,
@@ -138,7 +144,6 @@ void vertex() {
 
 	VERTEX = vec3(world_xz.x, wy - 0.05, world_xz.y) + rot_v + wind_off;
 
-	// Inherit smooth terrain normal so grass seamlessly blends into the rolling hillside!
 	vec2 tn_xz = h_samp.gb * 2.0 - 1.0;
 	float tn_y = sqrt(max(0.1, 1.0 - dot(tn_xz, tn_xz)));
 	NORMAL = normalize(vec3(tn_xz.x, tn_y, tn_xz.y));
@@ -149,13 +154,10 @@ void fragment() {
 	ALPHA = tex.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.38;
 
-	// Seamless ground-to-tip painterly gradient matching reference screenshot
 	vec3 col = mix(grass_sun, grass_tip, smoothstep(0.12, 0.88, v_height_t));
 	col = mix(col, grass_crest, smoothstep(0.55, 0.96, v_gust) * v_height_t * 0.52);
-	// Multiply soft per-blade painterly value variation from texture & world jitter
 	col *= mix(vec3(0.84), vec3(1.10), tex.rgb) * mix(0.92, 1.07, v_cell_var);
 
-	// Sync cool misty sage-emerald cloud shadow with terrain_meadow.gdshader
 	vec3 shade_col = mix(col * vec3(0.56, 0.78, 0.70), grass_shade * mix(0.90, 1.15, v_height_t), 0.52);
 	col = mix(col, shade_col, v_cloud * cloud_strength);
 
@@ -166,7 +168,6 @@ void fragment() {
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
 		vec3 shadow_col = vec3(0.36, 0.56, 0.50);
-		// Real shadows from bushes, trees & hero blend softly into misty sage-teal!
 		DIFFUSE_LIGHT += mix(shadow_col * 0.64, vec3(0.96), ATTENUATION) * LIGHT_COLOR / PI;
 	} else {
 		DIFFUSE_LIGHT += ATTENUATION * LIGHT_COLOR / PI;

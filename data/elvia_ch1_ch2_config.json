@@ -1,0 +1,723 @@
+{
+  "meta": {
+    "project": "Elvia ARPG (伊尔薇亚)",
+    "base_version": "0.5.0",
+    "target_version": "0.6.0-draft",
+    "chapters_covered": [1, 2],
+    "notes": "紧接序章任务 clear_woodland_boss，所有已有物品与 NPC ID 均沿用 v0.5.0 基线，可直接由 Godot JSON.parse_string() 读取。"
+  },
+  "element_system": {
+    "elements": ["wind", "wood", "water", "fire", "ice"],
+    "counter_cycle": {
+      "wind": "wood",
+      "wood": "water",
+      "water": "fire",
+      "fire": "ice",
+      "ice": "wind"
+    },
+    "damage_multipliers": {
+      "counter": 1.5,
+      "neutral": 1.0,
+      "resisted": 0.6,
+      "same_element": 0.6
+    },
+    "shield_break_stun_sec": 3.0,
+    "fx_colors": {
+      "wind": "#5EEAD4",
+      "wood": "#4ADE80",
+      "water": "#38BDF8",
+      "fire": "#FB923C",
+      "ice": "#A5F3FC"
+    }
+  },
+  "npcs_new": [
+    {
+      "id": "lilian",
+      "name": "莉莉安",
+      "title": "暖橙磨坊主 / 农艺烘焙师",
+      "romanceable": true,
+      "unlock_system": "farming",
+      "home_zone": "elvia_town_mill",
+      "position_hint": "小镇西南侧·暖橙瓦面包/磨坊小屋门前",
+      "gift_preferences": {
+        "loved": ["sweet_berry_pie", "golden_wheat", "dew_lotus"],
+        "liked": ["berry", "wood_branch", "jade_melon"],
+        "disliked": ["slime_gel"]
+      },
+      "default_greeting": "今天面粉磨得很细，烤炉也正暖和着呢！要不要顺便看看菜园里的收成？"
+    },
+    {
+      "id": "selena",
+      "name": "赛琳娜",
+      "title": "巡游博物学家 / 灵脉学者",
+      "romanceable": true,
+      "unlock_system": "element_infusion",
+      "home_zone": "elvia_town_well",
+      "position_hint": "小镇西侧·青苔古石井旁（入夜在温馨旅馆）",
+      "gift_preferences": {
+        "loved": ["wind_crystal_shard", "moon_lavender_tea", "ancient_rubbing"],
+        "liked": ["bee_crystal", "ore_chunk", "wood_core_fragment"],
+        "disliked": ["bee_stinger"]
+      },
+      "default_greeting": "古石井的水纹又产生微弱共振了……旅人，你在野外有没有发现新的元素样本？"
+    },
+    {
+      "id": "freya",
+      "name": "芙蕾雅",
+      "title": "林间驯兽游侠",
+      "romanceable": true,
+      "unlock_system": "pet_companion",
+      "home_zone": "woodland_entrance_camp",
+      "position_hint": "幽绿林间小径入口 / 小镇篝火旁",
+      "gift_preferences": {
+        "loved": ["grilled_skewer", "frost_berry", "stinger_arrow_bundle"],
+        "liked": ["bee_stinger", "pet_treat_berry", "wind_feather"],
+        "disliked": ["slime_gel"]
+      },
+      "default_greeting": "哟，弓弦保养得不错嘛！小家伙今天精力很足，随时可以跟你出门兜风。"
+    }
+  ],
+  "items_new": [
+    {
+      "id": "sweet_berry_seed",
+      "name": "甜莓种子",
+      "category": "seed",
+      "sell_price": 2,
+      "buy_price": 5,
+      "stack_max": 99,
+      "element": "none",
+      "effect": {
+        "crop_id": "berry",
+        "grow_days": 2,
+        "yield_min": 2,
+        "yield_max": 3
+      },
+      "description": "种在暖阳农园里的甜莓种子，浇水 2 个清晨即可收获新鲜林间甜莓。"
+    },
+    {
+      "id": "jade_melon_seed",
+      "name": "翡翠藤瓜种子",
+      "category": "seed",
+      "sell_price": 5,
+      "buy_price": 14,
+      "stack_max": 99,
+      "element": "wood",
+      "effect": {
+        "crop_id": "jade_melon",
+        "grow_days": 3,
+        "yield_min": 1,
+        "yield_max": 2
+      },
+      "description": "翡翠古林特有的木属性灵植种子，成熟后可收获清甜的翡翠藤瓜。"
+    },
+    {
+      "id": "jade_melon",
+      "name": "翡翠藤瓜",
+      "category": "crop",
+      "sell_price": 18,
+      "buy_price": 0,
+      "stack_max": 99,
+      "element": "wood",
+      "effect": {
+        "heal_hp": 40,
+        "buff_wood_res_sec": 120
+      },
+      "description": "蕴含温和木灵气的翠绿瓜果，可直接食用回复 40 HP，也可用于木属性附魔与赠礼。"
+    },
+    {
+      "id": "wind_feather",
+      "name": "风羽翎毛",
+      "category": "material",
+      "sell_price": 12,
+      "buy_price": 0,
+      "stack_max": 99,
+      "element": "wind",
+      "effect": {},
+      "description": "轻盈得几乎感受不到重量的青白色羽翎，常用于风属性附魔与制作宠物口粮。"
+    },
+    {
+      "id": "wind_crystal_shard",
+      "name": "高地风晶碎",
+      "category": "rare_material",
+      "sell_price": 28,
+      "buy_price": 0,
+      "stack_max": 99,
+      "element": "wind",
+      "effect": {},
+      "description": "风车高地风灵凝结出的透明晶簇，贴近耳畔能听见细微风铃声。"
+    },
+    {
+      "id": "thorn_vine",
+      "name": "韧性荆棘藤",
+      "category": "material",
+      "sell_price": 15,
+      "buy_price": 0,
+      "stack_max": 99,
+      "element": "wood",
+      "effect": {},
+      "description": "翡翠古林疯长的带刺藤蔓，经风刃斩断后失去活性，是极佳的木属性锻造辅料。"
+    },
+    {
+      "id": "glow_spore",
+      "name": "荧光孢子囊",
+      "category": "material",
+      "sell_price": 18,
+      "buy_price": 0,
+      "stack_max": 99,
+      "element": "wood",
+      "effect": {},
+      "description": "在夜晚会散发柔和微光的林精孢子，可熬制恢复药剂或作为农园催熟肥料。"
+    },
+    {
+      "id": "wind_core",
+      "name": "风之灵核",
+      "category": "key_item",
+      "sell_price": 0,
+      "buy_price": 0,
+      "stack_max": 1,
+      "element": "wind",
+      "effect": {
+        "unlock_infusion": "wind"
+      },
+      "description": "击败西风之翼·泽菲尔后平息下来的纯粹风灵核心，可交由巴顿锻造风之灵石。"
+    },
+    {
+      "id": "wood_core",
+      "name": "木之灵核",
+      "category": "key_item",
+      "sell_price": 0,
+      "buy_price": 0,
+      "stack_max": 1,
+      "element": "wood",
+      "effect": {
+        "unlock_infusion": "wood"
+      },
+      "description": "从森之冠·维尔德身上归位的翡翠灵核，蕴含温润生机，可解锁木属性武器附魔。"
+    },
+    {
+      "id": "gem_wind_stone",
+      "name": "风之灵石",
+      "category": "element_gem",
+      "sell_price": 0,
+      "buy_price": 0,
+      "stack_max": 1,
+      "element": "wind",
+      "effect": {
+        "infuse_element": "wind",
+        "reusable": true
+      },
+      "description": "巴顿与赛琳娜联手打磨的元素灵石。可随时镶嵌至任意基础武器，赋予风属性攻击（克制木属性）。"
+    },
+    {
+      "id": "pet_treat_berry",
+      "name": "甜莓宠物饼干",
+      "category": "consumable",
+      "sell_price": 8,
+      "buy_price": 18,
+      "stack_max": 99,
+      "element": "none",
+      "effect": {
+        "pet_affection": 15
+      },
+      "description": "莉莉安与芙蕾雅共同改良的小饼干，投喂随行宠物可提升 15 点亲密度。"
+    },
+    {
+      "id": "sweet_berry_pie",
+      "name": "暖炉甜莓派",
+      "category": "consumable",
+      "sell_price": 16,
+      "buy_price": 32,
+      "stack_max": 20,
+      "element": "none",
+      "effect": {
+        "heal_hp": 70,
+        "buff_move_speed_pct": 10,
+        "duration_sec": 180
+      },
+      "description": "暖橙磨坊刚出炉的招牌派，香气扑鼻。食用后回复 70 HP 并提升 10% 移速。"
+    },
+    {
+      "id": "caravan_supply_box",
+      "name": "商队香料补给箱",
+      "category": "quest_item",
+      "sell_price": 0,
+      "buy_price": 0,
+      "stack_max": 1,
+      "element": "none",
+      "effect": {},
+      "description": "印着铃铛徽记的防水木箱，里面装满完好无损的旅馆香料与一封报平安的字条。"
+    }
+  ],
+  "monsters_new": [
+    {
+      "id": "dandelion_wisp",
+      "name": "蒲公英风灵",
+      "zone": "windmill_highland",
+      "level": 4,
+      "is_boss": false,
+      "element": "wind",
+      "weak_to": "ice",
+      "stats": {
+        "max_hp": 95,
+        "atk": 16,
+        "move_speed": 3.4,
+        "aggro_range": 9.0
+      },
+      "behaviors": [
+        "飘浮巡逻，靠近时蓄力 0.7s 发射直线小型风弹",
+        "受击后会借风后撤一小段距离，适合用长弓或裂风剑气追击"
+      ],
+      "rewards": {
+        "exp": 34,
+        "gold": 5,
+        "drops": [
+          { "item_id": "wind_crystal_shard", "chance": 0.35, "min": 1, "max": 1 },
+          { "item_id": "wood_branch", "chance": 0.45, "min": 1, "max": 1 }
+        ]
+      }
+    },
+    {
+      "id": "wind_sparrow",
+      "name": "风羽山雀",
+      "zone": "windmill_highland",
+      "level": 5,
+      "is_boss": false,
+      "element": "wind",
+      "weak_to": "ice",
+      "stats": {
+        "max_hp": 115,
+        "atk": 20,
+        "move_speed": 4.2,
+        "aggro_range": 10.5
+      },
+      "behaviors": [
+        "主动警戒（红菱形警告），先低空盘旋再沿地面红线俯冲",
+        "俯冲结束后有 1.2s 停顿硬直，是近战反击窗口"
+      ],
+      "rewards": {
+        "exp": 46,
+        "gold": 7,
+        "drops": [
+          { "item_id": "wind_feather", "chance": 0.75, "min": 1, "max": 1 },
+          { "item_id": "wind_crystal_shard", "chance": 0.25, "min": 1, "max": 1 }
+        ]
+      }
+    },
+    {
+      "id": "boss_zephyr_griffin",
+      "name": "西风之翼·泽菲尔",
+      "title": "风车高地狂风狮鹫",
+      "zone": "windmill_highland_summit",
+      "level": 6,
+      "is_boss": true,
+      "element": "wind",
+      "weak_to": "ice",
+      "stats": {
+        "max_hp": 520,
+        "atk": 28,
+        "move_speed": 4.5,
+        "aggro_range": 16.0
+      },
+      "behaviors": [
+        "三连扇形风刃：地面扇形红框预警 0.85s 后挥翼斩出",
+        "贴地风墙横扫：必须使用 Space 跳跃翻越躲避，并可空中跳射反击",
+        "半血进入狂风阶段：召唤 2 道缓慢移动的小旋风，冲锋撞墙后进入 2.5s 眩晕"
+      ],
+      "rewards": {
+        "exp": 260,
+        "gold": 140,
+        "drops": [
+          { "item_id": "wind_core", "chance": 1.0, "min": 1, "max": 1 },
+          { "item_id": "wind_crystal_shard", "chance": 1.0, "min": 2, "max": 3 },
+          { "item_id": "wind_feather", "chance": 1.0, "min": 2, "max": 3 }
+        ]
+      }
+    },
+    {
+      "id": "thorn_slime",
+      "name": "荆棘史莱姆",
+      "zone": "emerald_ancient_forest",
+      "level": 7,
+      "is_boss": false,
+      "element": "wood",
+      "weak_to": "wind",
+      "stats": {
+        "max_hp": 165,
+        "atk": 24,
+        "move_speed": 2.9,
+        "aggro_range": 8.5
+      },
+      "behaviors": [
+        "身披带刺绿藤外壳，无属性攻击对其造成伤害降低，风属性攻击可击碎外壳",
+        "跳跃砸地会在落点留下持续 2s 的小型荆棘减速圈"
+      ],
+      "rewards": {
+        "exp": 68,
+        "gold": 10,
+        "drops": [
+          { "item_id": "thorn_vine", "chance": 0.75, "min": 1, "max": 1 },
+          { "item_id": "slime_gel", "chance": 0.5, "min": 1, "max": 2 }
+        ]
+      }
+    },
+    {
+      "id": "spore_sprite",
+      "name": "孢子林精",
+      "zone": "emerald_ancient_forest",
+      "level": 8,
+      "is_boss": false,
+      "element": "wood",
+      "weak_to": "wind",
+      "stats": {
+        "max_hp": 195,
+        "atk": 27,
+        "move_speed": 3.2,
+        "aggro_range": 11.0
+      },
+      "behaviors": [
+        "远程抛射荧光孢子球，落地后炸开毒雾（跳跃或 E 灵动后跃可脱离）",
+        "被风属性命中时会吹散自身护身孢子并产生短暂击退"
+      ],
+      "rewards": {
+        "exp": 85,
+        "gold": 13,
+        "drops": [
+          { "item_id": "glow_spore", "chance": 0.7, "min": 1, "max": 1 },
+          { "item_id": "jade_melon_seed", "chance": 0.2, "min": 1, "max": 1 }
+        ]
+      }
+    },
+    {
+      "id": "boss_verdant_treant",
+      "name": "森之冠·维尔德",
+      "title": "翡翠古林古树守卫",
+      "zone": "emerald_forest_shrine",
+      "level": 9,
+      "is_boss": true,
+      "element": "wood",
+      "weak_to": "wind",
+      "stats": {
+        "max_hp": 920,
+        "atk": 36,
+        "move_speed": 2.6,
+        "aggro_range": 16.0
+      },
+      "behaviors": [
+        "木甲护盾（护盾存在时减伤 40%，风属性攻击以 150% 效率快速破盾并触发 3s 倒地）",
+        "地刺藤蔓追踪：在玩家脚下连续生成 3 处红圈预警刺藤，需保持走位风筝",
+        "生命树苗召唤：在场地两侧生出 2 株回血树苗，必须用风属性武器优先斩断"
+      ],
+      "rewards": {
+        "exp": 420,
+        "gold": 220,
+        "drops": [
+          { "item_id": "wood_core", "chance": 1.0, "min": 1, "max": 1 },
+          { "item_id": "thorn_vine", "chance": 1.0, "min": 3, "max": 4 },
+          { "item_id": "glow_spore", "chance": 1.0, "min": 2, "max": 3 }
+        ]
+      }
+    }
+  ],
+  "quests": [
+    {
+      "id": "ch1_crystal_mystery",
+      "chapter": 1,
+      "type": "main",
+      "title": "结晶里的风声",
+      "prereq_quests": ["clear_woodland_boss"],
+      "giver_npc": "erin",
+      "turn_in_npc": "selena",
+      "auto_trigger_toast": "击败精英蜂王了！回伊尔薇亚小镇找镇长艾琳聊聊野蜂结晶的异样吧。",
+      "objectives": [
+        {
+          "type": "talk",
+          "target": "selena",
+          "required_item": "bee_crystal",
+          "count": 1,
+          "desc": "携带野蜂的结晶，前往青苔古石井与学者赛琳娜交谈"
+        }
+      ],
+      "rewards": {
+        "exp": 60,
+        "gold": 25,
+        "items": [],
+        "affection": { "selena": 15 },
+        "unlocks": ["npc_selena", "codex_elements"]
+      },
+      "dialogues": {
+        "on_accept": "你居然真的击退了那只戴王冠的蜂王！不过巴顿大叔说，这枚结晶里涌动的风能强得反常……刚好有位从王都来的学者正在古石井旁研究，能请你将结晶带给她看看吗？",
+        "in_progress": "那位戴圆框眼镜的学者就在广场西侧的青苔古石井旁，正对着井口记笔记呢。",
+        "on_complete": "别动——让我听听！天哪，这绝不是普通的琥珀，是北边风车高地的『风之灵脉』溢出的结晶！自我介绍一下，我是赛琳娜。既然你的长弓能和它共鸣……旅人，介意当我的专属护卫吗？"
+      }
+    },
+    {
+      "id": "ch1_mill_reopen",
+      "chapter": 1,
+      "type": "main",
+      "title": "停转的暖橙风车",
+      "prereq_quests": ["ch1_crystal_mystery"],
+      "giver_npc": "lilian",
+      "turn_in_npc": "lilian",
+      "auto_trigger_toast": "小镇西南侧的暖橙瓦磨坊小屋冒起了炊烟，去看看新搬来的邻居吧！",
+      "objectives": [
+        {
+          "type": "collect",
+          "target": "wood_branch",
+          "count": 4,
+          "consume": true,
+          "desc": "收集柔韧树枝修补磨坊扇叶"
+        },
+        {
+          "type": "collect",
+          "target": "ore_chunk",
+          "count": 3,
+          "consume": true,
+          "desc": "收集原铁矿石加固风车轴承"
+        },
+        {
+          "type": "farm_plant",
+          "target": "sweet_berry_seed",
+          "count": 1,
+          "desc": "在磨坊旁的暖阳农园种下第 1 粒甜莓种子并浇水"
+        }
+      ],
+      "rewards": {
+        "exp": 80,
+        "gold": 35,
+        "items": [
+          { "item_id": "sweet_berry_seed", "count": 3 },
+          { "item_id": "sweet_berry_pie", "count": 1 }
+        ],
+        "affection": { "lilian": 20 },
+        "unlocks": ["npc_lilian", "system_farming_6plots"]
+      },
+      "dialogues": {
+        "on_accept": "哎呀，风车又被北边吹来的怪风卡住了！你好呀，我是米拉表姐叫来重开磨坊的莉莉安。要是能凑齐些树枝和铁矿修好扇叶，旁边的菜地我也分你一半，刚出炉的莓果面包管够哦！",
+        "in_progress": "西北边的幽绿林间小径里有不少柔韧树枝和原铁矿石，修完后记得在旁边田块里种下一粒甜莓试试手感！",
+        "on_complete": "太棒了，风车转起来了！这片菜园以后就归我们一起打理啦——每天浇一次水，在广场篝火睡到清晨，就能看到嫩芽长大哦。"
+      }
+    },
+    {
+      "id": "ch1_well_companion",
+      "chapter": 1,
+      "type": "side",
+      "title": "古井旁的毛球",
+      "prereq_quests": ["ch1_crystal_mystery"],
+      "giver_npc": "freya",
+      "turn_in_npc": "freya",
+      "auto_trigger_toast": "青苔古石井旁好像躲着一只毛茸茸的小家伙……",
+      "objectives": [
+        {
+          "type": "pet_feed",
+          "target": "pet_wind_fox",
+          "required_item": "berry",
+          "count": 2,
+          "consume": true,
+          "desc": "用 2 颗林间甜莓安抚古石井旁的幼年风铃狐"
+        }
+      ],
+      "rewards": {
+        "exp": 75,
+        "gold": 30,
+        "items": [
+          { "item_id": "pet_treat_berry", "count": 2 }
+        ],
+        "affection": { "freya": 20 },
+        "unlocks": ["npc_freya", "system_pets", "pet_wind_fox"]
+      },
+      "dialogues": {
+        "on_accept": "嘘，别吓着它！这小家伙是循着你身上风结晶的味道从高地跑下来的。我是芙蕾雅，看你背着长弓，身手应该不赖吧？拿两颗甜莓喂它——要是它认了你，以后捡金币的活儿就归它了。",
+        "in_progress": "林间甜莓在西北林间小径的浆果丛就能采到，动作轻点，它最吃甜食这一套。",
+        "on_complete": "哈，它居然主动蹭你裤脚了！看来你比表面上更招小动物喜欢嘛。以后常来找我拿训练口粮，等你有空，咱俩再去高地比试射箭！"
+      }
+    },
+    {
+      "id": "ch1_highland_scout",
+      "chapter": 1,
+      "type": "main",
+      "title": "登上风车高地",
+      "prereq_quests": ["ch1_mill_reopen"],
+      "giver_npc": "selena",
+      "turn_in_npc": "selena",
+      "auto_trigger_toast": "小镇正北山隘的雾气散开了，前往「风车高地」调查风脉源头！",
+      "objectives": [
+        {
+          "type": "explore",
+          "target": "windmill_highland_stele",
+          "count": 1,
+          "desc": "进入风车高地，调查山腰处的古老「风之石碑」"
+        },
+        {
+          "type": "kill",
+          "target": "dandelion_wisp",
+          "count": 4,
+          "desc": "驱散高地上暴走的 4 只蒲公英风灵"
+        }
+      ],
+      "rewards": {
+        "exp": 150,
+        "gold": 65,
+        "items": [
+          { "item_id": "red_potion", "count": 2 }
+        ],
+        "affection": { "selena": 15 },
+        "unlocks": ["zone_windmill_highland"]
+      },
+      "dialogues": {
+        "on_accept": "我刚测出了风脉外溢的源头——就在小镇正北的山隘上方。先去风车高地清理失控的风灵，顺便帮我抄录山腰石碑上的古文，小心别被阵风吹下坡了！",
+        "in_progress": "高地上的蒲公英风灵会发射风弹，记得利用跳跃和风语长弓边退边射。",
+        "on_complete": "『风生于高坡，刃断千重藤。唯以霜雪之寒，方可凝滞狂岚』……原来如此！五元素之间存在严格的循环克制！风克制木，而冰克制风！"
+      }
+    },
+    {
+      "id": "ch1_wind_boss",
+      "chapter": 1,
+      "type": "main",
+      "title": "平息西风之翼",
+      "prereq_quests": ["ch1_highland_scout"],
+      "giver_npc": "erin",
+      "turn_in_npc": "selena",
+      "auto_trigger_toast": "高地顶端的狂风骤起！建议在巴顿处强化武器后再迎战西风之翼。",
+      "objectives": [
+        {
+          "type": "kill",
+          "target": "boss_zephyr_griffin",
+          "count": 1,
+          "desc": "在风车高地顶端击败 Lv.6 狂风狮鹫「西风之翼·泽菲尔」"
+        }
+      ],
+      "rewards": {
+        "exp": 260,
+        "gold": 140,
+        "items": [],
+        "affection": { "selena": 20, "lilian": 10 },
+        "unlocks": ["chapter_2_unlocked"]
+      },
+      "dialogues": {
+        "on_accept": "高地顶端的守护灵『泽菲尔』被失控的风脉刺激得失去了理智。旅人，先去巴顿那里强化好装备、带足红药水，再上去平息这场狂风吧。",
+        "boss_intro": "狂风在山顶呼啸！注意按 Space 跳跃越过贴地吹来的风墙！",
+        "in_progress": "西风之翼的贴地风墙可以用跳跃直接翻越，趁它冲锋撞墙眩晕时全力输出！",
+        "on_complete": "太不可思议——咳，我是说太出色了！高地的风立刻温和下来了。快把这枚『风之灵核』带给巴顿大叔，我刚在古籍里找到了将它锻进武器的方法！"
+      }
+    },
+    {
+      "id": "ch2_wind_infusion",
+      "chapter": 2,
+      "type": "main",
+      "title": "第一枚元素灵石",
+      "prereq_quests": ["ch1_wind_boss"],
+      "giver_npc": "barton",
+      "turn_in_npc": "barton",
+      "auto_trigger_toast": "带着风之灵核去找蓝瓦铁匠铺的巴顿大叔，开启武器元素附魔！",
+      "objectives": [
+        {
+          "type": "collect",
+          "target": "ore_chunk",
+          "count": 3,
+          "consume": true,
+          "desc": "准备 3 块原铁矿石作为开槽基座"
+        },
+        {
+          "type": "craft_infuse",
+          "target": "gem_wind_stone",
+          "required_item": "wind_core",
+          "count": 1,
+          "desc": "在铁匠铺锻造「风之灵石」并为任意武器完成风属性附魔"
+        }
+      ],
+      "rewards": {
+        "exp": 120,
+        "gold": 50,
+        "items": [
+          { "item_id": "gem_wind_stone", "count": 1 }
+        ],
+        "affection": {},
+        "unlocks": ["system_weapon_infusion", "element_wind_unlocked"]
+      },
+      "dialogues": {
+        "on_accept": "好家伙，真让你把风之灵核带回来了！给我拿 3 块原铁矿石，老头子我今天就用师父传下的『元素开槽法』，给你打一颗能随时换装的风之灵石！",
+        "in_progress": "在锻造台把风之灵石嵌进任意一把武器里试试，刀光和箭尾都会带上青碧色的风刃哦。",
+        "on_complete": "哈哈哈，成了！听好了小子，『风克木』——往后去西边那片长满怪藤的古林，把这颗风灵石嵌上，砍起树怪来绝对像切黄油一样顺手！"
+      }
+    },
+    {
+      "id": "ch2_lost_caravan",
+      "chapter": 2,
+      "type": "main",
+      "title": "迷雾中的商队铃声",
+      "prereq_quests": ["ch2_wind_infusion"],
+      "giver_npc": "mira",
+      "turn_in_npc": "mira",
+      "auto_trigger_toast": "绿瓦温馨旅馆的米拉好像在为迟迟未归的商队发愁……",
+      "objectives": [
+        {
+          "type": "explore",
+          "target": "emerald_forest_gate",
+          "required_element": "wind",
+          "count": 1,
+          "desc": "用风属性武器劈开幽绿林间小径西侧的粗壮荆棘墙，进入翡翠古林"
+        },
+        {
+          "type": "kill",
+          "target": "thorn_slime",
+          "count": 5,
+          "desc": "在翡翠古林击退 5 只 Lv.7 荆棘史莱姆"
+        },
+        {
+          "type": "collect",
+          "target": "caravan_supply_box",
+          "count": 1,
+          "consume": true,
+          "desc": "找回商队留在古林营地的香料补给箱"
+        }
+      ],
+      "rewards": {
+        "exp": 240,
+        "gold": 110,
+        "items": [
+          { "item_id": "jade_melon_seed", "count": 3 }
+        ],
+        "affection": { "lilian": 10 },
+        "unlocks": ["zone_emerald_ancient_forest"]
+      },
+      "dialogues": {
+        "on_accept": "平时每周三都会来送香料的商队，今天都快黄昏了还没露面……西边林子里的藤蔓一夜之间封死了大路。旅人，带上巴顿新打的风属性武器去看看吧。",
+        "in_progress": "荆棘史莱姆的外壳很硬，一定要先给武器装上『风之灵石』再进古林！",
+        "on_complete": "太好了，字条上说商队只是绕路去避风了，人都平安！这些翡翠藤瓜种子是他们托你转交的，拿去和莉莉安一起种在菜园里吧。"
+      }
+    },
+    {
+      "id": "ch2_wood_boss",
+      "chapter": 2,
+      "type": "main",
+      "title": "斩断森之冠",
+      "prereq_quests": ["ch2_lost_caravan"],
+      "giver_npc": "freya",
+      "turn_in_npc": "lilian",
+      "auto_trigger_toast": "翡翠古林深处的木灵脉正在剧烈脉动，装备好风属性武器迎战古树守卫！",
+      "objectives": [
+        {
+          "type": "kill",
+          "target": "boss_verdant_treant",
+          "count": 1,
+          "desc": "深入翡翠古林圣坛，利用风属性克制击败 Lv.9 古树守卫「森之冠·维尔德」"
+        }
+      ],
+      "rewards": {
+        "exp": 420,
+        "gold": 220,
+        "items": [
+          { "item_id": "sweet_berry_pie", "count": 2 }
+        ],
+        "affection": { "freya": 20, "lilian": 20, "selena": 15 },
+        "unlocks": ["chapter_3_unlocked", "element_wood_craftable"]
+      },
+      "dialogues": {
+        "on_accept": "我刚从古林深处探路回来，那棵活过来的巨树守卫树皮硬得像铁，普通箭根本扎不透！记得全程用风属性武器压制，先把周围回血的小树苗扫掉——别输给一棵大树啊，搭档！",
+        "boss_intro": "古树守卫张开了木甲护盾！使用风属性攻击可快速破盾并使其倒地！",
+        "in_progress": "小心脚下的红圈刺藤！只要风刃斩断它的回血树苗，胜利就稳了。",
+        "on_complete": "你平安回来啦！我远远看见西边林子的雾散了……走，晚上的篝火边我留了热腾腾的甜莓派，一边吃一边跟我讲讲古林里的冒险吧？"
+      }
+    }
+  ]
+}

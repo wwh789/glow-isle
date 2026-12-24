@@ -59,6 +59,7 @@ func _ready() -> void:
 	GameState.quests_changed.connect(_refresh_quests)
 	GameState.talents_changed.connect(_refresh_skills)
 	GameState.weapon_changed.connect(_refresh_weapons)
+	GameState.elements_changed.connect(func(): _refresh_weapons(GameState.active_slot))
 	GameState.time_changed.connect(_refresh_clock)
 	GameState.toast_requested.connect(_enqueue_toast)
 	GameState.pickup_notified.connect(_on_pickup_notified)
@@ -76,9 +77,9 @@ func _sync_viewport_size() -> void:
 	size = get_viewport().get_visible_rect().size
 
 
-func update_hud(delta: float, player_pos: Vector3, player_dir: Vector3, enemies: Array) -> void:
+func update_hud(delta: float, player_pos: Vector3, player_dir: Vector3, enemies: Array, town_npcs: Array = []) -> void:
 	if minimap != null:
-		minimap.update_radar(player_pos, player_dir, enemies)
+		minimap.update_radar(player_pos, player_dir, enemies, town_npcs)
 	if _zone_label != null:
 		_zone_label.text = WorldMath.get_zone_name(player_pos.x, player_pos.z)
 
@@ -547,12 +548,28 @@ func _refresh_inventory() -> void:
 
 
 func _refresh_weapons(active_slot: int) -> void:
-	for slot in _weapon_btns.keys():
+	for slot_v in _weapon_btns.keys():
+		var slot: int = int(slot_v)
 		var btn: Button = _weapon_btns[slot]
-		if int(slot) == active_slot:
-			btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color(0.32, 0.25, 0.16, 0.88), Color("#f5d76e"), 8, 2, 2, 2))
+		var info: Dictionary = GameState.WEAPON_SLOTS[slot]
+		var elem := GameState.get_weapon_element(slot)
+		var has_elem := elem != "" and elem != "none"
+		if has_elem:
+			btn.custom_minimum_size = Vector2(46, 40)
+			btn.text = "%d\n%s·%s" % [slot, String(info["short"]), GameState.get_element_label(elem)]
+			btn.tooltip_text = "%s [%s灵石]：%s" % [String(info["name"]), GameState.get_element_label(elem), String(info["desc"])]
 		else:
-			btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color(0.14, 0.17, 0.14, 0.70), Color(0.76, 0.74, 0.58, 0.30), 8, 1, 2, 2))
+			btn.custom_minimum_size = Vector2(42, 40)
+			btn.text = "%d\n%s" % [slot, String(info["short"])]
+			btn.tooltip_text = "%s：%s" % [String(info["name"]), String(info["desc"])]
+
+		var elem_col := GameState.get_element_color(elem, Color("#f5d76e"))
+		if slot == active_slot:
+			var border_col := elem_col if has_elem else Color("#f5d76e")
+			btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color(0.32, 0.25, 0.16, 0.88), border_col, 8, 2, 2, 2))
+		else:
+			var border_col := elem_col.darkened(0.20) if has_elem else Color(0.76, 0.74, 0.58, 0.30)
+			btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color(0.14, 0.17, 0.14, 0.70), border_col, 8, 2 if has_elem else 1, 2, 2))
 	_refresh_skills()
 
 
@@ -575,40 +592,69 @@ func _refresh_quests() -> void:
 		child.queue_free()
 
 	var shown := 0
-	for qid in GameState.active_quests.keys():
-		if shown >= 2:
+	for qid_v in GameState.active_quests.keys():
+		if shown >= 3:
 			break
+		var qid := String(qid_v)
+		if not GameState.QUEST_TEMPLATES.has(qid):
+			continue
 		var q: Dictionary = GameState.active_quests[qid]
 		var tpl: Dictionary = GameState.QUEST_TEMPLATES[qid]
-		var is_main := String(tpl["kind"]) == "main"
+		var qkind := String(tpl.get("kind", "commission"))
+		var is_main := qkind == "main"
 		var icon := "🚩" if is_main else "📜"
 		var prog := int(q["progress"])
 		var req := int(tpl["required"])
 		var suffix := " (%d/%d)" % [prog, req] if req > 1 else ""
-		var done_tag := " [可交付]" if prog >= req and not bool(tpl["auto_complete"]) else ""
+		var ready := GameState.is_quest_ready_to_turn_in(qid)
+		var done_tag := " [可交付]" if ready and not bool(tpl.get("auto_complete", false)) else ""
 
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 4)
 		var lbl := Label.new()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lbl.text = "%s %s%s%s" % [icon, String(tpl["title"]), suffix, done_tag]
-		lbl.add_theme_font_size_override("font_size", 13)
+		lbl.add_theme_font_size_override("font_size", 12)
 		lbl.add_theme_color_override("font_color", Color("#2a5e32") if done_tag != "" else Color("#4a3622"))
 		row.add_child(lbl)
 
 		if not is_main:
 			var tag := Label.new()
-			tag.text = "委托"
-			tag.add_theme_font_size_override("font_size", 11)
+			tag.text = "支线" if qkind == "side" else "委托"
+			tag.add_theme_font_size_override("font_size", 10)
 			tag.add_theme_color_override("font_color", Color("#9a7a5a"))
 			row.add_child(tag)
 
 		_quest_list_box.add_child(row)
 		shown += 1
 
+	for qid_v in GameState.available_quests.keys():
+		if shown >= 3:
+			break
+		var qid := String(qid_v)
+		if not GameState.QUEST_TEMPLATES.has(qid):
+			continue
+		var tpl: Dictionary = GameState.QUEST_TEMPLATES[qid]
+		var giver_name := GameState.get_npc_display_name(String(tpl.get("giver_npc", "")))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
+		var lbl := Label.new()
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.text = "✦ %s (找%s)" % [String(tpl["title"]), giver_name]
+		lbl.add_theme_font_size_override("font_size", 12)
+		lbl.add_theme_color_override("font_color", Color("#1e6156"))
+		row.add_child(lbl)
+		var tag := Label.new()
+		tag.text = "可接"
+		tag.add_theme_font_size_override("font_size", 10)
+		tag.add_theme_color_override("font_color", Color("#247868"))
+		row.add_child(tag)
+		_quest_list_box.add_child(row)
+		shown += 1
+
 	if shown == 0:
 		var empty := Label.new()
-		empty.text = "前往小镇公告板接取委托"
+		empty.text = "前往小镇公告板或与居民交谈"
 		empty.add_theme_font_size_override("font_size", 11)
 		empty.add_theme_color_override("font_color", Color("#7c6248"))
 		_quest_list_box.add_child(empty)

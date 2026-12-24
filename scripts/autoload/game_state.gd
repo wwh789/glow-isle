@@ -1,6 +1,11 @@
 extends Node
 
-## Central persistent RPG state matching the Elvia reference GDD formulas.
+## Central persistent RPG state matching the Elvia v0.5.0 GDD baseline + v0.6.0 Ch1-2 extensions:
+## - Merges res://data/elvia_ch1_ch2_config.json via ContentLoader without breaking v0.5.0 lookups
+## - 5-Element counter rules (wind -> wood -> water -> fire -> ice -> wind) & per-weapon infusion slots
+## - Multi-objective prerequisite quest chain (clear_woodland_boss -> ch1_crystal_mystery -> ...)
+## - Reserved Stage-2 interfaces for NPC affection, world flags, 6-plot farming, and pet companions
+## - 100% backward-compatible v2 JSON Save/Load
 
 signal stats_changed
 signal inventory_changed
@@ -8,60 +13,133 @@ signal quests_changed
 signal talents_changed
 signal time_changed
 signal weapon_changed(slot: int)
+signal elements_changed
 signal toast_requested(title: String, subtitle: String, accent: Color)
 signal pickup_notified(item_id: String, count: int)
 signal alert_tutorial_triggered
 
+const ContentLoader := preload("res://scripts/autoload/content_loader.gd")
 const SAVE_PATH := "user://elvia_arpg_save.json"
+const SAVE_VERSION := 2
 
-const ITEM_DB := {
+const NPC_ID_ALIASES := {
+	"mayor": "erin",
+	"shop": "barton",
+	"inn": "mira",
+	"erin": "erin",
+	"barton": "barton",
+	"mira": "mira",
+	"lilian": "lilian",
+	"selena": "selena",
+	"freya": "freya"
+}
+
+const BASE_NPC_DB := {
+	"erin": {
+		"id": "erin",
+		"name": "镇长 艾琳",
+		"title": "伊尔薇亚镇长",
+		"romanceable": false,
+		"default_greeting": "欢迎来到伊尔薇亚，年轻的旅人！暖阳草甸上的风今天格外柔和呢。"
+	},
+	"barton": {
+		"id": "barton",
+		"name": "铁匠 巴顿",
+		"title": "蓝瓦铁匠铺 & 杂货铺",
+		"romanceable": false,
+		"default_greeting": "想打造武器还是来点红药水？只要材料带齐，老头子我随时开炉！"
+	},
+	"mira": {
+		"id": "mira",
+		"name": "旅馆老板 米拉",
+		"title": "绿瓦温馨旅馆",
+		"romanceable": false,
+		"default_greeting": "走累了就在广场中央的篝火旁休息吧，睡到明天清晨 07:00 就能彻底恢复精神！"
+	}
+}
+
+const BASE_ITEM_DB := {
 	"slime_gel": {
 		"name": "史莱姆黏液",
 		"category": "素材",
+		"raw_category": "material",
 		"sell_price": 4,
+		"buy_price": 0,
+		"stack_max": 99,
+		"element": "none",
+		"effect": {},
 		"color": Color(0.36, 0.88, 0.68),
 		"desc": "弹性十足的青绿色果冻黏液。可在城镇出售，或用于合成回复红药水。"
 	},
 	"bee_stinger": {
 		"name": "野蜂的尾刺",
 		"category": "素材",
+		"raw_category": "material",
 		"sell_price": 7,
+		"buy_price": 0,
+		"stack_max": 99,
+		"element": "none",
+		"effect": {},
 		"color": Color(0.92, 0.68, 0.25),
 		"desc": "锋利的琥珀色蜂刺。城镇委托常用采集品，也可出售换取金币。"
 	},
 	"bee_crystal": {
 		"name": "野蜂的结晶",
 		"category": "稀有素材",
+		"raw_category": "rare_material",
 		"sell_price": 22,
+		"buy_price": 0,
+		"stack_max": 99,
+		"element": "wind",
+		"effect": {},
 		"color": Color(1.0, 0.82, 0.34),
 		"desc": "凝聚自然风能的琥珀结晶。铁匠用于强化弓箭与铁剑的珍贵材料。"
 	},
 	"berry": {
 		"name": "林间甜莓",
 		"category": "采集物",
+		"raw_category": "crop",
 		"sell_price": 3,
+		"buy_price": 0,
+		"stack_max": 99,
+		"element": "none",
+		"effect": {"heal_hp": 18},
 		"color": Color(0.92, 0.34, 0.44),
 		"desc": "生长在林间小径灌木上的浆果，可直接食用回复 18 点生命。"
 	},
 	"wood_branch": {
 		"name": "柔韧树枝",
 		"category": "采集物",
+		"raw_category": "material",
 		"sell_price": 3,
+		"buy_price": 0,
+		"stack_max": 99,
+		"element": "none",
+		"effect": {},
 		"color": Color(0.72, 0.52, 0.34),
 		"desc": "风干的橡木枝条，可用于制作箭矢与工坊交易。"
 	},
 	"ore_chunk": {
 		"name": "原铁矿石",
 		"category": "采集物",
+		"raw_category": "material",
 		"sell_price": 6,
+		"buy_price": 0,
+		"stack_max": 99,
+		"element": "none",
+		"effect": {},
 		"color": Color(0.62, 0.68, 0.78),
 		"desc": "从草甸岩块开采出的原铁矿，适合出售给伊尔薇亚铁匠。"
 	},
 	"red_potion": {
 		"name": "活力红药水",
 		"category": "消耗品",
+		"raw_category": "consumable",
 		"sell_price": 6,
 		"buy_price": 12,
+		"stack_max": 99,
+		"element": "none",
+		"effect": {"heal_hp": 45},
 		"color": Color(0.92, 0.26, 0.3),
 		"desc": "按 F 快捷饮用，立即恢复 45 点生命值。"
 	}
@@ -270,7 +348,7 @@ const TALENT_DB := {
 	}
 }
 
-const QUEST_TEMPLATES := {
+const BASE_QUEST_TEMPLATES := {
 	"visit_town": {
 		"id": "visit_town",
 		"title": "去镇上看看",
@@ -333,6 +411,14 @@ const QUEST_TEMPLATES := {
 	}
 }
 
+# Merged runtime databases (v0.5.0 base + res://data/elvia_ch1_ch2_config.json)
+var ITEM_DB: Dictionary = {}
+var QUEST_TEMPLATES: Dictionary = {}
+var NPC_DB: Dictionary = {}
+var MONSTER_DB: Dictionary = {}
+var ELEMENT_SYSTEM: Dictionary = {}
+var config_loaded: bool = false
+
 # Core character attributes (strictly anchored to GDD)
 var level: int = 1
 var xp: int = 0
@@ -343,10 +429,21 @@ var talent_points: int = 1
 var weapon_upgrade: int = 0
 var active_slot: int = 2 # Default: Bow
 
+# v0.6.0 Elemental Weapon Infusion Slots (preserves +5 weapon_upgrade!)
+var weapon_elements: Dictionary = {1: "none", 2: "none", 3: "none", 4: "none"}
+var unlocked_elements: Dictionary = {}
+
 var unlocked_talents: Dictionary = {}
 var inventory: Dictionary = {}
 var active_quests: Dictionary = {}
 var completed_quests: Dictionary = {}
+var available_quests: Dictionary = {} # Prerequisite-unlocked story/side quests awaiting NPC pickup
+
+# Reserved Stage-2 interfaces (Affection, World Flags, 6-Plot Farm, Pet Companions)
+var npc_affection: Dictionary = {}
+var world_flags: Dictionary = {}
+var farm_plots: Array[Dictionary] = []
+var pets_state: Dictionary = {"owned": [], "active_pet": "", "affection": {}}
 
 # Day & Time (Default: Day 1, 15:30 sunny afternoon)
 var day: int = 1
@@ -365,8 +462,36 @@ var skill_max_cooldowns := {"Q": 5.0, "E": 6.0, "G": 16.0, "R": 12.0}
 
 
 func _ready() -> void:
+	_load_content_config()
 	_ensure_input_map()
 	reset_new_game()
+
+
+func _load_content_config() -> void:
+	ITEM_DB = BASE_ITEM_DB.duplicate(true)
+	QUEST_TEMPLATES = BASE_QUEST_TEMPLATES.duplicate(true)
+	NPC_DB = BASE_NPC_DB.duplicate(true)
+	MONSTER_DB = {}
+
+	var cfg := ContentLoader.load_config()
+	config_loaded = bool(cfg.get("loaded", false))
+	ELEMENT_SYSTEM = (cfg.get("element_system", ContentLoader.DEFAULT_ELEMENT_SYSTEM) as Dictionary).duplicate(true)
+
+	var new_items: Dictionary = cfg.get("items", {})
+	for iid in new_items.keys():
+		ITEM_DB[String(iid)] = (new_items[iid] as Dictionary).duplicate(true)
+
+	var new_npcs: Dictionary = cfg.get("npcs", {})
+	for nid in new_npcs.keys():
+		NPC_DB[String(nid)] = (new_npcs[nid] as Dictionary).duplicate(true)
+
+	var new_monsters: Dictionary = cfg.get("monsters", {})
+	for mid in new_monsters.keys():
+		MONSTER_DB[String(mid)] = (new_monsters[mid] as Dictionary).duplicate(true)
+
+	var new_quests: Dictionary = cfg.get("quests", {})
+	for qid in new_quests.keys():
+		QUEST_TEMPLATES[String(qid)] = (new_quests[qid] as Dictionary).duplicate(true)
 
 
 func _process(delta: float) -> void:
@@ -398,12 +523,20 @@ func reset_new_game() -> void:
 	talent_points = 1
 	weapon_upgrade = 0
 	active_slot = 2
+	weapon_elements = {1: "none", 2: "none", 3: "none", 4: "none"}
+	unlocked_elements.clear()
 	unlocked_talents.clear()
 	inventory = {
 		"red_potion": 3
 	}
 	active_quests.clear()
 	completed_quests.clear()
+	available_quests.clear()
+	npc_affection.clear()
+	world_flags.clear()
+	_init_farm_plots()
+	pets_state = {"owned": [], "active_pet": "", "affection": {}}
+
 	day = 1
 	time_hours = 15.5
 	alert_tutorial_shown = false
@@ -422,7 +555,143 @@ func reset_new_game() -> void:
 	quests_changed.emit()
 	talents_changed.emit()
 	weapon_changed.emit(active_slot)
+	elements_changed.emit()
 	time_changed.emit()
+
+
+func _init_farm_plots() -> void:
+	farm_plots.clear()
+	for idx in 6:
+		farm_plots.append({
+			"plot_id": idx,
+			"seed_id": "",
+			"days_grown": 0,
+			"watered_today": false,
+			"ready": false
+		})
+
+
+# --- Canonical NPC Helpers ---
+func canonical_npc_id(raw_id: String) -> String:
+	return String(NPC_ID_ALIASES.get(raw_id, raw_id))
+
+
+func get_npc_info(raw_id: String) -> Dictionary:
+	var cid := canonical_npc_id(raw_id)
+	return NPC_DB.get(cid, {"id": cid, "name": cid, "title": "", "default_greeting": ""})
+
+
+func get_npc_display_name(raw_id: String) -> String:
+	var info := get_npc_info(raw_id)
+	return String(info.get("name", raw_id))
+
+
+# --- 5-Element Counter Rules & Weapon Infusion Slots ---
+func get_element_label(elem: String) -> String:
+	return String(ContentLoader.ELEMENT_LABELS.get(elem, "无属性"))
+
+
+func get_element_color(elem: String, fallback: Color = Color.WHITE) -> Color:
+	var fx_colors: Dictionary = ELEMENT_SYSTEM.get("fx_colors", {})
+	if elem != "" and elem != "none" and fx_colors.has(elem):
+		return Color(String(fx_colors[elem]))
+	return fallback
+
+
+func get_counter_target(elem: String) -> String:
+	var cycle: Dictionary = ELEMENT_SYSTEM.get("counter_cycle", {})
+	return String(cycle.get(elem, ""))
+
+
+func get_element_damage_info(atk_element: String, def_element: String) -> Dictionary:
+	var mults: Dictionary = ELEMENT_SYSTEM.get("damage_multipliers", {})
+	var m_neutral := float(mults.get("neutral", 1.0))
+	if atk_element == "" or atk_element == "none" or def_element == "" or def_element == "none":
+		return {"mult": m_neutral, "relation": "neutral"}
+
+	var cycle: Dictionary = ELEMENT_SYSTEM.get("counter_cycle", {})
+	if String(cycle.get(atk_element, "")) == def_element:
+		return {"mult": float(mults.get("counter", 1.5)), "relation": "counter"}
+	if atk_element == def_element:
+		return {"mult": float(mults.get("same_element", 0.6)), "relation": "same_element"}
+	if String(cycle.get(def_element, "")) == atk_element:
+		return {"mult": float(mults.get("resisted", 0.6)), "relation": "resisted"}
+	return {"mult": m_neutral, "relation": "neutral"}
+
+
+func get_weapon_element(slot: int = -1) -> String:
+	var s := active_slot if slot < 1 else slot
+	return String(weapon_elements.get(s, "none"))
+
+
+func get_weapon_fx_color(slot: int, fallback: Color) -> Color:
+	var elem := get_weapon_element(slot)
+	if elem == "" or elem == "none":
+		return fallback
+	return get_element_color(elem, fallback)
+
+
+func is_element_unlocked(elem: String) -> bool:
+	if elem == "" or elem == "none":
+		return true
+	if bool(unlocked_elements.get(elem, false)):
+		return true
+	return get_item_count("gem_%s_stone" % elem) > 0
+
+
+func get_unlocked_element_list() -> Array[String]:
+	var out: Array[String] = []
+	for e_v in ELEMENT_SYSTEM.get("elements", []):
+		var elem := String(e_v)
+		if is_element_unlocked(elem):
+			out.append(elem)
+	return out
+
+
+func set_weapon_element(slot: int, elem: String) -> bool:
+	if slot < 1 or slot > 4:
+		return false
+	var target_elem := elem if elem != "" else "none"
+	if target_elem != "none" and not is_element_unlocked(target_elem):
+		toast_requested.emit("尚未拥有该元素灵石", "需先锻造或解锁「%s之灵石」" % get_element_label(target_elem), Color(0.95, 0.52, 0.4))
+		return false
+	weapon_elements[slot] = target_elem
+	var wname := String(WEAPON_SLOTS[slot]["name"])
+	if target_elem == "none":
+		toast_requested.emit("已卸下元素灵石", "%s 恢复为无属性基础形态" % wname, Color(0.82, 0.84, 0.78))
+	else:
+		var lbl := get_element_label(target_elem)
+		var ctr := get_element_label(get_counter_target(target_elem))
+		toast_requested.emit("附魔成功：%s [%s]" % [wname, lbl], "攻击附带%s属性（克制%s属性 1.5×）" % [lbl, ctr], get_element_color(target_elem, Color("#5eead4")))
+		notify_quest_event("craft_infuse", "gem_%s_stone" % target_elem, 1)
+	elements_changed.emit()
+	weapon_changed.emit(active_slot)
+	stats_changed.emit()
+	return true
+
+
+func craft_element_gem(elem: String) -> bool:
+	var core_id := "%s_core" % elem
+	var gem_id := "gem_%s_stone" % elem
+	if is_element_unlocked(elem):
+		toast_requested.emit("已拥有%s之灵石" % get_element_label(elem), "可直接镶嵌至任意基础武器（可重复切换）", get_element_color(elem, Color("#5eead4")))
+		return false
+	if get_item_count(core_id) < 1 or get_item_count("ore_chunk") < 3:
+		toast_requested.emit("材料不足", "锻造「%s之灵石」需要 %s ×1 + 原铁矿石 ×3" % [get_element_label(elem), String(ITEM_DB.get(core_id, {"name": core_id})["name"])], Color(0.95, 0.5, 0.4))
+		return false
+	remove_item(core_id, 1)
+	remove_item("ore_chunk", 3)
+	unlocked_elements[elem] = true
+	if ITEM_DB.has(gem_id) and get_item_count(gem_id) <= 0:
+		add_item(gem_id, 1, true)
+	unlock_flag("system_weapon_infusion")
+	unlock_flag("element_%s_unlocked" % elem)
+	AudioSynth.play_level_up()
+	toast_requested.emit("锻造成功：%s之灵石！" % get_element_label(elem), "现可在铁匠铺随时镶嵌至任意武器", get_element_color(elem, Color("#5eead4")))
+	notify_quest_event("craft_infuse", gem_id, 1)
+	elements_changed.emit()
+	stats_changed.emit()
+	return true
 
 
 # --- Exact GDD Formulas ---
@@ -619,12 +888,23 @@ func use_red_potion() -> bool:
 
 
 func use_berry() -> bool:
-	if get_item_count("berry") <= 0:
+	return use_consumable_item("berry")
+
+
+func use_consumable_item(item_id: String) -> bool:
+	if item_id == "red_potion":
+		return use_red_potion()
+	if get_item_count(item_id) <= 0:
 		return false
-	remove_item("berry", 1)
-	heal_hp(18.0)
+	var info: Dictionary = ITEM_DB.get(item_id, {})
+	var eff: Dictionary = info.get("effect", {})
+	var heal_amt := float(eff.get("heal_hp", 0.0))
+	if heal_amt <= 0.0:
+		return false
+	remove_item(item_id, 1)
+	heal_hp(heal_amt)
 	AudioSynth.play_heal()
-	toast_requested.emit("食用林间甜莓", "恢复了 18 点生命值", Color(0.95, 0.52, 0.6))
+	toast_requested.emit("食用%s" % String(info.get("name", item_id)), "恢复了 %d 点生命值" % roundi(heal_amt), Color(0.95, 0.58, 0.52))
 	return true
 
 
@@ -666,6 +946,53 @@ func add_xp(amount: int) -> void:
 	stats_changed.emit()
 
 
+# --- Reserved Stage-2 Data Interfaces (Affection, Flags, Farm, Pets) ---
+func add_affection(raw_npc_id: String, delta: int) -> void:
+	if delta == 0:
+		return
+	var cid := canonical_npc_id(raw_npc_id)
+	npc_affection[cid] = maxi(0, int(npc_affection.get(cid, 0)) + delta)
+	stats_changed.emit()
+
+
+func get_affection(raw_npc_id: String) -> int:
+	return int(npc_affection.get(canonical_npc_id(raw_npc_id), 0))
+
+
+func unlock_flag(flag_id: String) -> void:
+	if flag_id == "":
+		return
+	world_flags[flag_id] = true
+
+
+func has_flag(flag_id: String) -> bool:
+	return bool(world_flags.get(flag_id, false))
+
+
+func unlock_pet(pet_id: String) -> void:
+	if pet_id == "":
+		return
+	var owned: Array = pets_state.get("owned", [])
+	if not owned.has(pet_id):
+		owned.append(pet_id)
+		pets_state["owned"] = owned
+	if String(pets_state.get("active_pet", "")) == "":
+		pets_state["active_pet"] = pet_id
+
+
+func advance_farm_day() -> void:
+	for plot in farm_plots:
+		var sid := String(plot.get("seed_id", ""))
+		if sid != "" and bool(plot.get("watered_today", false)):
+			plot["days_grown"] = int(plot.get("days_grown", 0)) + 1
+			var seed_info: Dictionary = ITEM_DB.get(sid, {})
+			var eff: Dictionary = seed_info.get("effect", {})
+			var need_days := maxi(1, int(eff.get("grow_days", 2)))
+			if int(plot["days_grown"]) >= need_days:
+				plot["ready"] = true
+		plot["watered_today"] = false
+
+
 # --- Inventory ---
 func get_item_count(item_id: String) -> int:
 	return int(inventory.get(item_id, 0))
@@ -674,7 +1001,15 @@ func get_item_count(item_id: String) -> int:
 func add_item(item_id: String, count: int = 1, notify: bool = true) -> void:
 	if count <= 0:
 		return
-	inventory[item_id] = get_item_count(item_id) + count
+	var info: Dictionary = ITEM_DB.get(item_id, {})
+	var cap := int(info.get("stack_max", 99))
+	var next := mini(cap, get_item_count(item_id) + count)
+	inventory[item_id] = next
+	if String(info.get("raw_category", "")) == "element_gem":
+		var elem := String(info.get("element", "none"))
+		if elem != "" and elem != "none":
+			unlocked_elements[elem] = true
+			elements_changed.emit()
 	inventory_changed.emit()
 	if notify:
 		pickup_notified.emit(item_id, count)
@@ -695,38 +1030,134 @@ func remove_item(item_id: String, count: int = 1) -> bool:
 	return true
 
 
-# --- Quests & Commissions ---
+# --- Quests & Multi-Objective Story Chain ---
+func _is_multi_obj(tpl: Dictionary) -> bool:
+	return tpl.has("objectives") and typeof(tpl["objectives"]) == TYPE_ARRAY and not (tpl["objectives"] as Array).is_empty()
+
+
+func _ensure_obj_progress(qid: String) -> Array:
+	var q: Dictionary = active_quests[qid]
+	var tpl: Dictionary = QUEST_TEMPLATES[qid]
+	var objs: Array = tpl.get("objectives", [])
+	if not q.has("obj_progress") or typeof(q["obj_progress"]) != TYPE_ARRAY:
+		var arr: Array = []
+		arr.resize(objs.size())
+		for i in objs.size():
+			arr[i] = 0
+		q["obj_progress"] = arr
+	var prog_arr: Array = q["obj_progress"]
+	while prog_arr.size() < objs.size():
+		prog_arr.append(0)
+	return prog_arr
+
+
+func _recompute_multi_progress(qid: String) -> void:
+	var q: Dictionary = active_quests[qid]
+	var prog_arr := _ensure_obj_progress(qid)
+	var total := 0
+	for v in prog_arr:
+		total += int(v)
+	q["progress"] = total
+
+
 func accept_quest(quest_id: String, silent: bool = false) -> bool:
 	if active_quests.has(quest_id) or completed_quests.has(quest_id):
 		return false
 	if not QUEST_TEMPLATES.has(quest_id):
 		return false
+	available_quests.erase(quest_id)
 	var tpl: Dictionary = QUEST_TEMPLATES[quest_id]
-	var progress := 0
-	if tpl["target_type"] == "collect":
-		progress = mini(int(tpl["required"]), get_item_count(String(tpl["target_id"])))
-	active_quests[quest_id] = {
-		"id": quest_id,
-		"progress": progress
-	}
+	if _is_multi_obj(tpl):
+		var objs: Array = tpl["objectives"]
+		var prog_arr: Array = []
+		var total := 0
+		for obj_v in objs:
+			var obj: Dictionary = obj_v as Dictionary
+			var p := 0
+			if String(obj.get("type", "")) == "collect":
+				p = mini(int(obj.get("count", 1)), get_item_count(String(obj.get("target", ""))))
+			prog_arr.append(p)
+			total += p
+		active_quests[quest_id] = {
+			"id": quest_id,
+			"progress": total,
+			"obj_progress": prog_arr
+		}
+	else:
+		var progress := 0
+		if tpl["target_type"] == "collect":
+			progress = mini(int(tpl["required"]), get_item_count(String(tpl["target_id"])))
+		active_quests[quest_id] = {
+			"id": quest_id,
+			"progress": progress
+		}
 	quests_changed.emit()
 	if not silent:
-		toast_requested.emit("接取委托：%s" % tpl["title"], tpl["desc"], Color(0.95, 0.86, 0.56))
+		var prefix := "主线开启" if String(tpl.get("kind", "")) == "main" else "接取委托"
+		toast_requested.emit("%s：%s" % [prefix, String(tpl["title"])], String(tpl["desc"]), Color(0.95, 0.86, 0.56))
 	return true
 
 
-func notify_enemy_killed(enemy_kind: String) -> void:
+func notify_quest_event(ev_type: String, target: String, count: int = 1, extra: Dictionary = {}) -> bool:
+	var changed := false
 	var to_complete: Array[String] = []
+	var norm_target := canonical_npc_id(target) if ev_type == "talk" else target
+
 	for qid in active_quests.keys():
+		if not QUEST_TEMPLATES.has(qid):
+			continue
 		var tpl: Dictionary = QUEST_TEMPLATES[qid]
-		if tpl["target_type"] == "kill" and tpl["target_id"] == enemy_kind:
-			var q: Dictionary = active_quests[qid]
-			q["progress"] = mini(int(tpl["required"]), int(q["progress"]) + 1)
-			if int(q["progress"]) >= int(tpl["required"]) and bool(tpl["auto_complete"]):
-				to_complete.append(qid)
-	quests_changed.emit()
+		if _is_multi_obj(tpl):
+			var objs: Array = tpl["objectives"]
+			var prog_arr := _ensure_obj_progress(qid)
+			for i in objs.size():
+				var obj: Dictionary = objs[i] as Dictionary
+				var otype := String(obj.get("type", ""))
+				if otype != ev_type:
+					continue
+				var otgt := String(obj.get("target", ""))
+				if ev_type == "talk":
+					otgt = canonical_npc_id(otgt)
+				if otgt != norm_target:
+					continue
+				var req_item := String(obj.get("required_item", ""))
+				if req_item != "" and otype != "craft_infuse" and get_item_count(req_item) < 1:
+					continue
+				var req_elem := String(obj.get("required_element", ""))
+				if req_elem != "":
+					var cur_elem := String(extra.get("element", get_weapon_element()))
+					if cur_elem != req_elem:
+						continue
+				var need := maxi(1, int(obj.get("count", 1)))
+				var prev := int(prog_arr[i])
+				var nxt := need if ev_type == "talk" else mini(need, prev + count)
+				if nxt != prev:
+					prog_arr[i] = nxt
+					changed = true
+			if changed:
+				_recompute_multi_progress(qid)
+				if is_quest_ready_to_turn_in(qid) and bool(tpl.get("auto_complete", false)):
+					to_complete.append(qid)
+		else:
+			if String(tpl.get("target_type", "")) == ev_type and String(tpl.get("target_id", "")) == target:
+				var q: Dictionary = active_quests[qid]
+				var prev := int(q["progress"])
+				var nxt := mini(int(tpl["required"]), prev + count)
+				if nxt != prev:
+					q["progress"] = nxt
+					changed = true
+					if nxt >= int(tpl["required"]) and bool(tpl.get("auto_complete", false)):
+						to_complete.append(qid)
+
+	if changed:
+		quests_changed.emit()
 	for qid in to_complete:
 		complete_quest(qid)
+	return changed
+
+
+func notify_enemy_killed(enemy_kind: String) -> void:
+	notify_quest_event("kill", enemy_kind, 1)
 
 
 func notify_town_visited() -> void:
@@ -738,8 +1169,24 @@ func notify_town_visited() -> void:
 func _sync_collect_quests() -> void:
 	var changed := false
 	for qid in active_quests.keys():
+		if not QUEST_TEMPLATES.has(qid):
+			continue
 		var tpl: Dictionary = QUEST_TEMPLATES[qid]
-		if tpl["target_type"] == "collect":
+		if _is_multi_obj(tpl):
+			var objs: Array = tpl["objectives"]
+			var prog_arr := _ensure_obj_progress(qid)
+			var q_dirty := false
+			for i in objs.size():
+				var obj: Dictionary = objs[i] as Dictionary
+				if String(obj.get("type", "")) == "collect":
+					var have := mini(int(obj.get("count", 1)), get_item_count(String(obj.get("target", ""))))
+					if int(prog_arr[i]) != have:
+						prog_arr[i] = have
+						q_dirty = true
+			if q_dirty:
+				_recompute_multi_progress(qid)
+				changed = true
+		elif tpl["target_type"] == "collect":
 			var have := mini(int(tpl["required"]), get_item_count(String(tpl["target_id"])))
 			if int(active_quests[qid]["progress"]) != have:
 				active_quests[qid]["progress"] = have
@@ -749,36 +1196,148 @@ func _sync_collect_quests() -> void:
 
 
 func is_quest_ready_to_turn_in(quest_id: String) -> bool:
-	if not active_quests.has(quest_id):
+	if not active_quests.has(quest_id) or not QUEST_TEMPLATES.has(quest_id):
 		return false
 	var tpl: Dictionary = QUEST_TEMPLATES[quest_id]
+	if _is_multi_obj(tpl):
+		var objs: Array = tpl["objectives"]
+		var prog_arr := _ensure_obj_progress(quest_id)
+		for i in objs.size():
+			var obj: Dictionary = objs[i] as Dictionary
+			if int(prog_arr[i]) < maxi(1, int(obj.get("count", 1))):
+				return false
+			var otype := String(obj.get("type", ""))
+			var req_item := String(obj.get("required_item", ""))
+			if req_item != "" and otype != "craft_infuse" and get_item_count(req_item) < 1:
+				return false
+		return true
 	return int(active_quests[quest_id]["progress"]) >= int(tpl["required"])
 
 
+func get_npc_quests(raw_npc_id: String) -> Dictionary:
+	var cid := canonical_npc_id(raw_npc_id)
+	var turn_in: Array[String] = []
+	var available: Array[String] = []
+	var in_progress: Array[String] = []
+
+	for qid_v in active_quests.keys():
+		var qid := String(qid_v)
+		if not QUEST_TEMPLATES.has(qid):
+			continue
+		var tpl: Dictionary = QUEST_TEMPLATES[qid]
+		var turn_npc := canonical_npc_id(String(tpl.get("turn_in_npc", "")))
+		var give_npc := canonical_npc_id(String(tpl.get("giver_npc", "")))
+		if turn_npc == cid and is_quest_ready_to_turn_in(qid):
+			turn_in.append(qid)
+		elif give_npc == cid or turn_npc == cid:
+			in_progress.append(qid)
+
+	for qid_v in available_quests.keys():
+		var qid := String(qid_v)
+		if not QUEST_TEMPLATES.has(qid) or active_quests.has(qid) or completed_quests.has(qid):
+			continue
+		var tpl: Dictionary = QUEST_TEMPLATES[qid]
+		if canonical_npc_id(String(tpl.get("giver_npc", ""))) == cid:
+			available.append(qid)
+
+	return {"turn_in": turn_in, "available": available, "in_progress": in_progress}
+
+
+func _check_unlock_next_quests(emit_toast: bool = true) -> void:
+	var any_new := false
+	for qid_v in QUEST_TEMPLATES.keys():
+		var qid := String(qid_v)
+		if active_quests.has(qid) or completed_quests.has(qid) or available_quests.has(qid):
+			continue
+		var tpl: Dictionary = QUEST_TEMPLATES[qid]
+		if not tpl.has("prereq_quests"):
+			continue
+		var prereqs: Array = tpl["prereq_quests"]
+		if prereqs.is_empty():
+			continue
+		var all_done := true
+		for p_v in prereqs:
+			if not completed_quests.has(String(p_v)):
+				all_done = false
+				break
+		if all_done:
+			available_quests[qid] = true
+			any_new = true
+			if emit_toast:
+				var tip := String(tpl.get("auto_trigger_toast", ""))
+				if tip != "":
+					var badge := "主线指引" if String(tpl.get("kind", "")) == "main" else "新支线发现"
+					toast_requested.emit("✦ %s：%s" % [badge, String(tpl["title"])], tip, Color(0.55, 0.92, 0.85))
+	if any_new:
+		quests_changed.emit()
+
+
 func complete_quest(quest_id: String) -> bool:
-	if not active_quests.has(quest_id):
+	if not active_quests.has(quest_id) or not QUEST_TEMPLATES.has(quest_id):
 		return false
 	var tpl: Dictionary = QUEST_TEMPLATES[quest_id]
-	if tpl["target_type"] == "collect":
+
+	if _is_multi_obj(tpl):
+		if not is_quest_ready_to_turn_in(quest_id):
+			return false
+		var objs: Array = tpl["objectives"]
+		# Verify all consumed items exist before mutating
+		for obj_v in objs:
+			var obj: Dictionary = obj_v as Dictionary
+			if bool(obj.get("consume", false)):
+				var otype := String(obj.get("type", ""))
+				var iid := String(obj.get("required_item", "")) if otype == "pet_feed" else String(obj.get("target", ""))
+				var cnt := maxi(1, int(obj.get("count", 1)))
+				if iid != "" and get_item_count(iid) < cnt:
+					return false
+		for obj_v in objs:
+			var obj: Dictionary = obj_v as Dictionary
+			if bool(obj.get("consume", false)):
+				var otype := String(obj.get("type", ""))
+				var iid := String(obj.get("required_item", "")) if otype == "pet_feed" else String(obj.get("target", ""))
+				var cnt := maxi(1, int(obj.get("count", 1)))
+				if iid != "":
+					remove_item(iid, cnt)
+	elif tpl["target_type"] == "collect":
 		if get_item_count(String(tpl["target_id"])) < int(tpl["required"]):
 			return false
 		remove_item(String(tpl["target_id"]), int(tpl["required"]))
 
 	active_quests.erase(quest_id)
+	available_quests.erase(quest_id)
 	completed_quests[quest_id] = true
 
-	var mult := get_commission_mult() if tpl["kind"] == "commission" else 1.0
-	var xp_gain := roundi(float(tpl["reward_xp"]) * mult)
-	var gold_gain := roundi(float(tpl["reward_gold"]) * mult)
+	var mult := get_commission_mult() if String(tpl.get("kind", "")) == "commission" else 1.0
+	var xp_gain := roundi(float(tpl.get("reward_xp", 0)) * mult)
+	var gold_gain := roundi(float(tpl.get("reward_gold", 0)) * mult)
 	add_gold(gold_gain)
+
+	# Process extended v0.6.0 rewards (items, affection, world unlock flags)
+	if tpl.has("rewards") and typeof(tpl["rewards"]) == TYPE_DICTIONARY:
+		var rew: Dictionary = tpl["rewards"]
+		for r_item_v in rew.get("items", []):
+			if typeof(r_item_v) == TYPE_DICTIONARY:
+				var ri: Dictionary = r_item_v as Dictionary
+				add_item(String(ri.get("item_id", "")), int(ri.get("count", 1)), true)
+		var aff: Dictionary = rew.get("affection", {})
+		for npc_k in aff.keys():
+			add_affection(String(npc_k), int(aff[npc_k]))
+		for flag_v in rew.get("unlocks", []):
+			var fid := String(flag_v)
+			unlock_flag(fid)
+			if fid.begins_with("pet_"):
+				unlock_pet(fid)
+
 	AudioSynth.play_quest_complete()
+	var title_prefix := "主线完成" if String(tpl.get("kind", "")) == "main" else "委托完成"
 	toast_requested.emit(
-		"委托完成：%s" % tpl["title"],
+		"%s：%s" % [title_prefix, String(tpl["title"])],
 		"%d 级 ★ 经验 +%d ｜ 金币 +%d" % [level, xp_gain, gold_gain],
 		Color(0.76, 0.94, 0.45)
 	)
 	add_xp(xp_gain)
 	quests_changed.emit()
+	_check_unlock_next_quests(true)
 	return true
 
 
@@ -794,6 +1353,7 @@ func rest_at_campfire() -> void:
 	time_hours = 7.0
 	hp = float(get_max_hp())
 	mp = float(get_max_mp())
+	advance_farm_day()
 	AudioSynth.play_heal()
 	stats_changed.emit()
 	time_changed.emit()
@@ -841,12 +1401,16 @@ func craft_red_potion() -> bool:
 	return true
 
 
-# --- Save / Load JSON ---
-func save_game(player_pos: Vector3 = Vector3.INF) -> bool:
+# --- Save / Load JSON (v2, 100% compatible with v0.5.0 saves!) ---
+func build_save_payload(player_pos: Vector3 = Vector3.INF) -> Dictionary:
 	if player_pos != Vector3.INF:
 		player_saved_pos = player_pos
 		has_saved_pos = true
-	var payload := {
+	var elem_slots_json := {}
+	for slot_k in [1, 2, 3, 4]:
+		elem_slots_json[str(slot_k)] = String(weapon_elements.get(slot_k, "none"))
+	return {
+		"save_version": SAVE_VERSION,
 		"level": level,
 		"xp": xp,
 		"hp": hp,
@@ -855,20 +1419,95 @@ func save_game(player_pos: Vector3 = Vector3.INF) -> bool:
 		"talent_points": talent_points,
 		"weapon_upgrade": weapon_upgrade,
 		"active_slot": active_slot,
-		"unlocked_talents": unlocked_talents,
-		"inventory": inventory,
-		"active_quests": active_quests,
-		"completed_quests": completed_quests,
+		"weapon_elements": elem_slots_json,
+		"unlocked_elements": unlocked_elements.duplicate(),
+		"unlocked_talents": unlocked_talents.duplicate(),
+		"inventory": inventory.duplicate(),
+		"active_quests": active_quests.duplicate(true),
+		"completed_quests": completed_quests.duplicate(),
+		"available_quests": available_quests.duplicate(),
+		"npc_affection": npc_affection.duplicate(),
+		"world_flags": world_flags.duplicate(),
+		"farm_plots": farm_plots.duplicate(true),
+		"pets_state": pets_state.duplicate(true),
 		"day": day,
 		"time_hours": time_hours,
 		"alert_tutorial_shown": alert_tutorial_shown,
 		"player_pos": [player_saved_pos.x, player_saved_pos.y, player_saved_pos.z]
 	}
+
+
+func save_game(player_pos: Vector3 = Vector3.INF) -> bool:
+	var payload := build_save_payload(player_pos)
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file == null:
 		return false
 	file.store_string(JSON.stringify(payload, "\t"))
 	file.close()
+	return true
+
+
+func load_save_dict(d: Dictionary) -> bool:
+	level = int(d.get("level", 1))
+	xp = int(d.get("xp", 0))
+	hp = float(d.get("hp", get_max_hp()))
+	mp = float(d.get("mp", get_max_mp()))
+	gold = int(d.get("gold", 4))
+	talent_points = int(d.get("talent_points", 1))
+	weapon_upgrade = int(d.get("weapon_upgrade", 0))
+	active_slot = clampi(int(d.get("active_slot", 2)), 1, 4)
+
+	# Migrate & restore weapon_elements (JSON keys arrive as strings "1".."4"!)
+	weapon_elements = {1: "none", 2: "none", 3: "none", 4: "none"}
+	var raw_we: Variant = d.get("weapon_elements", null)
+	if typeof(raw_we) == TYPE_DICTIONARY:
+		for k in (raw_we as Dictionary).keys():
+			var slot_i := int(str(k))
+			if slot_i >= 1 and slot_i <= 4:
+				weapon_elements[slot_i] = String((raw_we as Dictionary)[k])
+
+	unlocked_elements = (d.get("unlocked_elements", {}) as Dictionary).duplicate() if typeof(d.get("unlocked_elements", null)) == TYPE_DICTIONARY else {}
+	unlocked_talents = (d.get("unlocked_talents", {}) as Dictionary).duplicate() if typeof(d.get("unlocked_talents", null)) == TYPE_DICTIONARY else {}
+	inventory = (d.get("inventory", {"red_potion": 3}) as Dictionary).duplicate() if typeof(d.get("inventory", null)) == TYPE_DICTIONARY else {"red_potion": 3}
+	active_quests = (d.get("active_quests", {}) as Dictionary).duplicate(true) if typeof(d.get("active_quests", null)) == TYPE_DICTIONARY else {}
+	completed_quests = (d.get("completed_quests", {}) as Dictionary).duplicate() if typeof(d.get("completed_quests", null)) == TYPE_DICTIONARY else {}
+	available_quests = (d.get("available_quests", {}) as Dictionary).duplicate() if typeof(d.get("available_quests", null)) == TYPE_DICTIONARY else {}
+	npc_affection = (d.get("npc_affection", {}) as Dictionary).duplicate() if typeof(d.get("npc_affection", null)) == TYPE_DICTIONARY else {}
+	world_flags = (d.get("world_flags", {}) as Dictionary).duplicate() if typeof(d.get("world_flags", null)) == TYPE_DICTIONARY else {}
+
+	_init_farm_plots()
+	var raw_farm: Variant = d.get("farm_plots", null)
+	if typeof(raw_farm) == TYPE_ARRAY and not (raw_farm as Array).is_empty():
+		farm_plots.clear()
+		for p_v in (raw_farm as Array):
+			if typeof(p_v) == TYPE_DICTIONARY:
+				farm_plots.append((p_v as Dictionary).duplicate(true))
+
+	var raw_pets: Variant = d.get("pets_state", null)
+	if typeof(raw_pets) == TYPE_DICTIONARY:
+		pets_state = (raw_pets as Dictionary).duplicate(true)
+	else:
+		pets_state = {"owned": [], "active_pet": "", "affection": {}}
+
+	day = int(d.get("day", 1))
+	time_hours = float(d.get("time_hours", 15.5))
+	alert_tutorial_shown = bool(d.get("alert_tutorial_shown", false))
+	var pos_arr: Variant = d.get("player_pos", null)
+	if typeof(pos_arr) == TYPE_ARRAY and (pos_arr as Array).size() == 3:
+		player_saved_pos = Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
+		has_saved_pos = true
+
+	# Ensure old v0.5.0 saves that already defeated hornet_queen seamlessly unlock ch1_crystal_mystery!
+	_sync_collect_quests()
+	_check_unlock_next_quests(false)
+
+	stats_changed.emit()
+	inventory_changed.emit()
+	quests_changed.emit()
+	talents_changed.emit()
+	weapon_changed.emit(active_slot)
+	elements_changed.emit()
+	time_changed.emit()
 	return true
 
 
@@ -883,34 +1522,7 @@ func load_game() -> bool:
 	var parsed: Variant = JSON.parse_string(text)
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return false
-	var d: Dictionary = parsed
-	level = int(d.get("level", 1))
-	xp = int(d.get("xp", 0))
-	hp = float(d.get("hp", get_max_hp()))
-	mp = float(d.get("mp", get_max_mp()))
-	gold = int(d.get("gold", 4))
-	talent_points = int(d.get("talent_points", 1))
-	weapon_upgrade = int(d.get("weapon_upgrade", 0))
-	active_slot = int(d.get("active_slot", 2))
-	unlocked_talents = d.get("unlocked_talents", {}).duplicate()
-	inventory = d.get("inventory", {"red_potion": 3}).duplicate()
-	active_quests = d.get("active_quests", {}).duplicate(true)
-	completed_quests = d.get("completed_quests", {}).duplicate()
-	day = int(d.get("day", 1))
-	time_hours = float(d.get("time_hours", 15.5))
-	alert_tutorial_shown = bool(d.get("alert_tutorial_shown", false))
-	var pos_arr: Variant = d.get("player_pos", null)
-	if typeof(pos_arr) == TYPE_ARRAY and (pos_arr as Array).size() == 3:
-		player_saved_pos = Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
-		has_saved_pos = true
-
-	stats_changed.emit()
-	inventory_changed.emit()
-	quests_changed.emit()
-	talents_changed.emit()
-	weapon_changed.emit(active_slot)
-	time_changed.emit()
-	return true
+	return load_save_dict(parsed as Dictionary)
 
 
 func has_save_file() -> bool:

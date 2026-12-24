@@ -1,15 +1,17 @@
 class_name MinimapWidget
 extends Control
 
-## 1:1 Circular Minimap showing terrain biomes, country dirt road, Elvia Town,
-## enemy red dots, player directional arrow, and golden rim waypoint indicator.
+## Circular Radar Minimap showing terrain biomes, country roads, 90x80m Pelican-Town
+## cobblestone lanes, NE->SW creek, 2 arch bridges, live moving Town NPC markers,
+## enemy dots, player directional arrow, and golden rim town waypoint indicator.
 
 const MAP_RADIUS := 54.0
-const VIEW_RANGE := 46.0
+const VIEW_RANGE := 52.0
 
 var player_pos: Vector3 = Vector3.ZERO
 var player_dir: Vector3 = Vector3.FORWARD
 var enemies_ref: Array = []
+var npcs_ref: Array = []
 
 
 func _ready() -> void:
@@ -17,10 +19,11 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
-func update_radar(p_pos: Vector3, p_dir: Vector3, enemies: Array) -> void:
+func update_radar(p_pos: Vector3, p_dir: Vector3, enemies: Array, town_npcs: Array = []) -> void:
 	player_pos = p_pos
 	player_dir = p_dir
 	enemies_ref = enemies
+	npcs_ref = town_npcs
 	queue_redraw()
 
 
@@ -28,12 +31,11 @@ func _draw() -> void:
 	var c := size * 0.5
 	var r := MAP_RADIUS
 
-	# Sleek muted dark olive circular frame matching Elvia reference
+	# Sleek muted dark olive circular frame
 	draw_circle(c, r + 3.0, Color(0.14, 0.18, 0.15, 0.85))
 	draw_circle(c, r + 1.2, Color(0.75, 0.78, 0.64, 0.55))
 	draw_circle(c, r, Color("#496e52"))
 
-	# Draw sunlit meadow core & woodland shade in radar coordinates
 	var to_radar := func(wx: float, wz: float) -> Vector2:
 		var rel := Vector2(wx - player_pos.x, wz - player_pos.z) / VIEW_RANGE
 		return c + rel * r
@@ -46,19 +48,28 @@ func _draw() -> void:
 	var glade_p: Vector2 = to_radar.call(WorldMath.BEE_GLADE_CENTER.x, WorldMath.BEE_GLADE_CENTER.y)
 	_draw_clipped_circle(c, r, glade_p, 16.0 / VIEW_RANGE * r, Color(0.68, 0.75, 0.40, 0.42))
 
-	# Draw soft country dirt roads inside circular radar
-	_draw_clipped_polyline(c, r, WorldMath.MAIN_ROAD, to_radar, Color(0.84, 0.79, 0.62, 0.78), 3.2)
-	_draw_clipped_polyline(c, r, WorldMath.GLADE_ROAD, to_radar, Color(0.80, 0.75, 0.58, 0.65), 2.2)
-	_draw_clipped_polyline(c, r, WorldMath.FOREST_TRAIL, to_radar, Color(0.72, 0.68, 0.52, 0.55), 2.0)
+	# Country dirt roads
+	_draw_clipped_polyline(c, r, WorldMath.MAIN_ROAD, to_radar, Color(0.84, 0.79, 0.62, 0.78), 3.0)
+	_draw_clipped_polyline(c, r, WorldMath.GLADE_ROAD, to_radar, Color(0.80, 0.75, 0.58, 0.65), 2.0)
+	_draw_clipped_polyline(c, r, WorldMath.FOREST_TRAIL, to_radar, Color(0.72, 0.68, 0.52, 0.55), 1.8)
 
-	# Elvia Town plaza marker (golden square/circle or rim directional arrow if outside radar)
+	# Pelican-Town winding cobblestone lanes & sparkling NE -> SW creek!
+	for tpath in WorldMath.TOWN_PATHS:
+		_draw_clipped_polyline(c, r, tpath, to_radar, Color(0.88, 0.84, 0.72, 0.85), 2.2)
+	_draw_clipped_polyline(c, r, WorldMath.CREEK_PATH, to_radar, Color(0.32, 0.76, 0.88, 0.92), 3.6)
+
+	# 2 Wood-Stone Arch Bridges on radar
+	for br in WorldMath.BRIDGES:
+		var bc: Vector2 = br["center"]
+		var bp: Vector2 = to_radar.call(bc.x, bc.y)
+		if bp.distance_to(c) <= r - 4.0:
+			draw_circle(bp, 3.2, Color("#a87846"))
+			draw_arc(bp, 3.2, 0.0, TAU, 10, Color("#4a321a"), 1.0)
+
+	# Elvia Town Center gold star or golden rim arrow when outside radar
 	var town_p: Vector2 = to_radar.call(WorldMath.TOWN_CENTER.x, WorldMath.TOWN_CENTER.y)
 	var town_off := town_p - c
-	if town_off.length() <= r - 7.0:
-		draw_circle(town_p, 11.5, Color("#d1c7ad"))
-		draw_circle(town_p, 5.5, Color("#f2b646"))
-		draw_arc(town_p, 5.5, 0.0, TAU, 16, Color("#593d1c"), 1.5)
-	else:
+	if town_off.length() > r - 7.0:
 		var edge_dir := town_off.normalized()
 		var edge_p := c + edge_dir * (r - 6.0)
 		var perp := Vector2(-edge_dir.y, edge_dir.x)
@@ -70,7 +81,19 @@ func _draw() -> void:
 		draw_colored_polygon(tri, Color("#ffd84d"))
 		draw_polyline(tri, Color("#5c3f18"), 1.5, true)
 
-	# Enemy red dots (bright crimson if alerted/aggro, soft coral if passive)
+	# Dynamic Live Town NPC Dots bound directly to TownNpcAgent.global_position!
+	for npc in npcs_ref:
+		if not is_instance_valid(npc):
+			continue
+		var np3: Vector3 = npc.global_position
+		var np2: Vector2 = to_radar.call(np3.x, np3.z)
+		if np2.distance_to(c) <= r - 4.0:
+			var col: Color = npc.map_color
+			draw_circle(np2, 4.2, Color("#241c14"))
+			draw_circle(np2, 3.2, col)
+			draw_circle(np2, 1.2, Color("#fffaf0"))
+
+	# Enemy red dots
 	for e in enemies_ref:
 		if not is_instance_valid(e) or not e.alive:
 			continue
@@ -107,11 +130,11 @@ func _draw_clipped_circle(center: Vector2, rad: float, pos: Vector2, cr: float, 
 		draw_circle(clamped, minf(cr, rad * 0.65), col)
 
 
-func _draw_clipped_polyline(center: Vector2, rad: float, pts: Array[Vector2], to_radar: Callable, col: Color, width: float) -> void:
+func _draw_clipped_polyline(center: Vector2, rad: float, pts: Array, to_radar: Callable, col: Color, width: float) -> void:
 	for i in range(pts.size() - 1):
-		var a: Vector2 = to_radar.call(pts[i].x, pts[i].y)
-		var b: Vector2 = to_radar.call(pts[i + 1].x, pts[i + 1].y)
-		if a.distance_to(center) > rad + 20.0 and b.distance_to(center) > rad + 20.0:
+		var a: Vector2 = to_radar.call((pts[i] as Vector2).x, (pts[i] as Vector2).y)
+		var b: Vector2 = to_radar.call((pts[i + 1] as Vector2).x, (pts[i + 1] as Vector2).y)
+		if a.distance_to(center) > rad + 22.0 and b.distance_to(center) > rad + 22.0:
 			continue
 		var ca := center + (a - center).limit_length(rad - 2.0)
 		var cb := center + (b - center).limit_length(rad - 2.0)

@@ -351,6 +351,18 @@ static func get_npc_face_texture(role: String) -> ImageTexture:
 		hair = Color("#8f4a2a")
 		iris = Color("#6e4422")
 		blush = Color("#f4999c")
+	elif role == "lilian":
+		hair = Color("#d99c42")
+		iris = Color("#8c5828")
+		blush = Color("#f5a08c")
+	elif role == "selena":
+		hair = Color("#2e3c5c")
+		iris = Color("#3b73b8")
+		blush = Color("#e89a9c")
+	elif role == "freya":
+		hair = Color("#4a6e3e")
+		iris = Color("#c47a28")
+		blush = Color("#eb9678")
 
 	for y in s:
 		for x in s:
@@ -387,6 +399,19 @@ static func get_npc_face_texture(role: String) -> ImageTexture:
 					img.set_pixel(px, dy, iris)
 				elif abs(dx) == 2 and dy >= 14 and dy <= 18:
 					img.set_pixel(px, dy, Color(0.98, 0.97, 0.95, 1.0))
+
+	# Signature round gold-rim scholarly glasses for Selena!
+	if role == "selena":
+		var rim := Color("#c89f42")
+		for gx in [9, 22]:
+			for x in range(gx - 3, gx + 4):
+				img.set_pixel(clampi(x, 0, s - 1), 12, rim)
+				img.set_pixel(clampi(x, 0, s - 1), 20, rim)
+			for y in range(13, 20):
+				img.set_pixel(clampi(gx - 3, 0, s - 1), y, rim)
+				img.set_pixel(clampi(gx + 3, 0, s - 1), y, rim)
+		for bx in range(13, 19):
+			img.set_pixel(bx, 15, rim)
 
 	# Rosy cheeks
 	for y in range(20, 22):

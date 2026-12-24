@@ -19,6 +19,7 @@ var _map_canvas: Control
 
 var _player_pos: Vector3 = Vector3.ZERO
 var _enemies_ref: Array = []
+var _npcs_ref: Array = []
 var _talent_filter: String = "all"
 
 
@@ -79,9 +80,10 @@ func is_open() -> bool:
 	return visible
 
 
-func set_world_context(p_pos: Vector3, enemies: Array) -> void:
+func set_world_context(p_pos: Vector3, enemies: Array, npcs: Array = []) -> void:
 	_player_pos = p_pos
 	_enemies_ref = enemies
+	_npcs_ref = npcs
 	if _map_canvas != null and is_instance_valid(_map_canvas):
 		_map_canvas.queue_redraw()
 
@@ -122,6 +124,7 @@ func _rebuild() -> void:
 		"shop": _build_town_shop()
 		"mayor": _build_town_mayor()
 		"inn": _build_town_inn()
+		"lilian", "selena", "freya": _build_story_npc(active_panel)
 		"campfire": _build_town_campfire()
 		"sign": _build_road_sign()
 
@@ -148,33 +151,33 @@ func _build_inventory() -> void:
 		_body.add_child(_lbl("背包目前空空如也。击败草甸史莱姆、野蜂或采集浆果可获得素材！"))
 		return
 
-	for item_id in GameState.inventory.keys():
-		var count: int = GameState.get_item_count(String(item_id))
+	for item_id_v in GameState.inventory.keys():
+		var item_id := String(item_id_v)
+		var count: int = GameState.get_item_count(item_id)
 		if count <= 0:
 			continue
-		var info: Dictionary = GameState.ITEM_DB.get(item_id, {"name": item_id, "category": "物品", "sell_price": 1, "desc": ""})
+		var info: Dictionary = GameState.ITEM_DB.get(item_id, {"name": item_id, "category": "物品", "sell_price": 1, "desc": "", "element": "none", "effect": {}})
 		var c := _card()
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
 		var vb := VBoxContainer.new()
 		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		vb.add_child(_lbl("%s ×%d   [%s]   售价：%d 金币" % [String(info["name"]), count, String(info["category"]), int(info["sell_price"])], 15, Color("#3a2a16")))
-		vb.add_child(_lbl(String(info["desc"]), 12, Color("#6b5941")))
+		var elem := String(info.get("element", "none"))
+		var elem_tag := " [%s]" % GameState.get_element_label(elem) if (elem != "" and elem != "none") else ""
+		var sell_p := int(info.get("sell_price", 0))
+		var price_txt := "售价：%d 金币" % sell_p if sell_p > 0 else "不可出售"
+		vb.add_child(_lbl("%s ×%d   [%s]%s   %s" % [String(info["name"]), count, String(info["category"]), elem_tag, price_txt], 15, Color("#3a2a16")))
+		vb.add_child(_lbl(String(info.get("desc", "")), 12, Color("#6b5941")))
 		row.add_child(vb)
 
-		if item_id == "red_potion":
+		var eff: Dictionary = info.get("effect", {}) if typeof(info.get("effect", null)) == TYPE_DICTIONARY else {}
+		var heal_hp := int(eff.get("heal_hp", 0))
+		if heal_hp > 0:
 			var b := Button.new()
-			b.text = "饮用 (+45 HP)"
+			b.text = ("饮用 (+%d HP)" if item_id == "red_potion" else "食用 (+%d HP)") % heal_hp
+			var iid_copy := item_id
 			b.pressed.connect(func():
-				GameState.use_red_potion()
-				_rebuild()
-			)
-			row.add_child(b)
-		elif item_id == "berry":
-			var b := Button.new()
-			b.text = "食用 (+18 HP)"
-			b.pressed.connect(func():
-				GameState.use_berry()
+				GameState.use_consumable_item(iid_copy)
 				_rebuild()
 			)
 			row.add_child(b)
@@ -201,11 +204,13 @@ func _build_character() -> void:
 	var gear_card := _card()
 	var gv := VBoxContainer.new()
 	gv.add_theme_constant_override("separation", 4)
-	gv.add_child(_lbl("当前装备武器与工具（强阶 +%d）" % GameState.weapon_upgrade, 15, Color("#4c371d")))
+	gv.add_child(_lbl("当前装备武器与元素灵石（强阶 +%d ｜ 五属性相克：风→木→水→火→冰→风）" % GameState.weapon_upgrade, 14, Color("#4c371d")))
 	for slot in [1, 2, 3, 4]:
 		var info: Dictionary = GameState.WEAPON_SLOTS[slot]
+		var elem := GameState.get_weapon_element(slot)
+		var elem_txt := " [%s灵石]" % GameState.get_element_label(elem) if elem != "none" else " [无属性]"
 		var active_mark := "  ◀ 当前手持" if slot == GameState.active_slot else ""
-		gv.add_child(_lbl("[%d] %s +%d — %s%s" % [slot, String(info["name"]), GameState.weapon_upgrade, String(info["desc"]), active_mark], 13))
+		gv.add_child(_lbl("[%d] %s +%d%s — %s%s" % [slot, String(info["name"]), GameState.weapon_upgrade, elem_txt, String(info["desc"]), active_mark], 13))
 	gear_card.add_child(gv)
 	_body.add_child(gear_card)
 
@@ -229,6 +234,19 @@ func _build_character() -> void:
 	pass_card.add_child(pv)
 	_body.add_child(pass_card)
 
+	if not GameState.npc_affection.is_empty():
+		var bond_card := _card(Color("#f7eee0"))
+		var bv := VBoxContainer.new()
+		bv.add_theme_constant_override("separation", 4)
+		bv.add_child(_lbl("小镇伙伴好感度", 14, Color("#6e3b3b")))
+		var parts: Array[String] = []
+		for nid_v in GameState.npc_affection.keys():
+			var nid := String(nid_v)
+			parts.append("%s ♡ %d" % [GameState.get_npc_display_name(nid), GameState.get_affection(nid)])
+		bv.add_child(_lbl("   ｜   ".join(parts), 13, Color("#4a3326")))
+		bond_card.add_child(bv)
+		_body.add_child(bond_card)
+
 
 # --- M: Interactive Parchment World Map ---
 func _build_world_map() -> void:
@@ -236,36 +254,71 @@ func _build_world_map() -> void:
 	var holder := CenterContainer.new()
 	var canvas := _WorldMapCanvas.new()
 	canvas.custom_minimum_size = Vector2(640, 355)
-	canvas.setup(func() -> Vector3: return _player_pos, func() -> Array: return _enemies_ref)
+	canvas.setup(func() -> Vector3: return _player_pos, func() -> Array: return _enemies_ref, func() -> Array: return _npcs_ref)
 	_map_canvas = canvas
 	holder.add_child(canvas)
 	_body.add_child(holder)
-	_body.add_child(_lbl("图例：白色箭头 = 旅人位置  ｜  金色星标 = 伊尔薇亚小镇  ｜  红点 = 活跃怪物  ｜  黄绿虚框 = 篱笆野蜂林地", 12, Color("#5c4a32")))
+	_body.add_child(_lbl("图例：白点 = 旅人  ｜  彩色字标（艾/巴/米/莉/赛/芙）= 城镇居民实时位置  ｜  蓝线 = 穿镇小溪  ｜  红点 = 怪物", 12, Color("#5c4a32")))
 
 
 # --- L: Quest Log ---
 func _build_quest_log() -> void:
 	_title_lbl.text = "冒险委托日志 [L]"
+
+	if not GameState.available_quests.is_empty():
+		_body.add_child(_lbl("待接取的新剧情与支线", 15, Color("#246358")))
+		for qid_v in GameState.available_quests.keys():
+			var qid := String(qid_v)
+			if not GameState.QUEST_TEMPLATES.has(qid):
+				continue
+			var tpl: Dictionary = GameState.QUEST_TEMPLATES[qid]
+			var c := _card(Color("#e7f4ef"))
+			var vb := VBoxContainer.new()
+			var tag := "主线剧情" if String(tpl.get("kind", "")) == "main" else "支线任务"
+			var giver := GameState.get_npc_display_name(String(tpl.get("giver_npc", "")))
+			vb.add_child(_lbl("✦ [%s] %s   —   请前往与「%s」交谈接取" % [tag, String(tpl["title"]), giver], 14, Color("#1f4e46")))
+			var tip := String(tpl.get("auto_trigger_toast", tpl.get("desc", "")))
+			if tip != "":
+				vb.add_child(_lbl(tip, 12, Color("#4a665f")))
+			c.add_child(vb)
+			_body.add_child(c)
+
 	_body.add_child(_lbl("进行中的委托与主线", 15, Color("#4e381c")))
 	if GameState.active_quests.is_empty():
-		_body.add_child(_lbl("暂无进行中的任务，前往东北方向伊尔薇亚小镇的委托公告板接取新委托吧！", 13, Color("#6e5c44")))
-	for qid in GameState.active_quests.keys():
+		_body.add_child(_lbl("暂无进行中的任务，前往东北方向伊尔薇亚小镇的委托公告板或与居民交谈接取新任务吧！", 13, Color("#6e5c44")))
+	for qid_v in GameState.active_quests.keys():
+		var qid := String(qid_v)
 		var q: Dictionary = GameState.active_quests[qid]
 		var tpl: Dictionary = GameState.QUEST_TEMPLATES[qid]
 		var c := _card()
 		var vb := VBoxContainer.new()
-		var tag := "主线引导" if tpl["kind"] == "main" else "区域委托"
-		vb.add_child(_lbl("[%s] %s   进度：%d / %d" % [tag, String(tpl["title"]), int(q["progress"]), int(tpl["required"])], 15))
-		vb.add_child(_lbl(String(tpl["desc"]), 12, Color("#614f38")))
+		var qk := String(tpl.get("kind", "commission"))
+		var tag := "主线" if qk == "main" else ("支线" if qk == "side" else "区域委托")
+		var ready := GameState.is_quest_ready_to_turn_in(qid)
+		var ready_txt := "   ★ 可前往「%s」交付" % GameState.get_npc_display_name(String(tpl.get("turn_in_npc", ""))) if (ready and String(tpl.get("turn_in_npc", "")) != "") else ""
+		vb.add_child(_lbl("[%s] %s   进度：%d / %d%s" % [tag, String(tpl["title"]), int(q["progress"]), int(tpl["required"]), ready_txt], 15, Color("#245c30") if ready else Color("#3a2b1a")))
+		if tpl.has("objectives") and typeof(tpl["objectives"]) == TYPE_ARRAY and not (tpl["objectives"] as Array).is_empty():
+			var objs: Array = tpl["objectives"]
+			var prog_arr: Array = q.get("obj_progress", [])
+			for i in objs.size():
+				var obj: Dictionary = objs[i] as Dictionary
+				var cur := int(prog_arr[i]) if i < prog_arr.size() else 0
+				var need := maxi(1, int(obj.get("count", 1)))
+				var mark := "✓" if cur >= need else "○"
+				vb.add_child(_lbl("  %s %s (%d/%d)" % [mark, String(obj.get("desc", "")), cur, need], 12, Color("#3b6637") if cur >= need else Color("#614f38")))
+		else:
+			vb.add_child(_lbl(String(tpl["desc"]), 12, Color("#614f38")))
 		vb.add_child(_lbl("报酬：经验 +%d ｜ 金币 +%d" % [int(tpl["reward_xp"]), int(tpl["reward_gold"])], 12, Color("#496e35")))
 		c.add_child(vb)
 		_body.add_child(c)
 
 	if not GameState.completed_quests.is_empty():
-		_body.add_child(_lbl("已完成的委托（%d）" % GameState.completed_quests.size(), 15, Color("#496e35")))
-		for qid in GameState.completed_quests.keys():
-			var tpl: Dictionary = GameState.QUEST_TEMPLATES[qid]
-			_body.add_child(_lbl("✓ %s" % String(tpl["title"]), 13, Color("#556e4b")))
+		_body.add_child(_lbl("已完成的委托与剧情（%d）" % GameState.completed_quests.size(), 15, Color("#496e35")))
+		for qid_v in GameState.completed_quests.keys():
+			var qid := String(qid_v)
+			if GameState.QUEST_TEMPLATES.has(qid):
+				var tpl: Dictionary = GameState.QUEST_TEMPLATES[qid]
+				_body.add_child(_lbl("✓ %s" % String(tpl["title"]), 13, Color("#556e4b")))
 
 
 # --- N: 4-Weapon + Universal Talent Tree (6 Branches, 17 Talents) ---
@@ -442,9 +495,9 @@ func _build_settings() -> void:
 		_rebuild()
 	)
 	var b_time := Button.new()
-	b_time.text = "☀ 切换时光 (午后→黄昏→夜晚)"
+	b_time.text = "☀ 切换时段 (清晨07:30→午后14:00→傍晚19:30)"
 	b_time.pressed.connect(func():
-		GameState.time_hours = 18.2 if GameState.time_hours < 17.5 else (21.5 if GameState.time_hours < 20.0 else 15.5)
+		GameState.time_hours = 14.0 if GameState.time_hours < 13.5 else (19.5 if GameState.time_hours < 19.0 else 7.5)
 		GameState.time_changed.emit()
 		AudioSynth.play_ui_click()
 	)
@@ -511,10 +564,116 @@ func _build_town_board() -> void:
 		_body.add_child(c)
 
 
+func _format_quest_rewards(tpl: Dictionary) -> String:
+	var parts: Array[String] = []
+	var rxp := int(tpl.get("reward_xp", 0))
+	var rgold := int(tpl.get("reward_gold", 0))
+	if rxp > 0: parts.append("经验 +%d" % rxp)
+	if rgold > 0: parts.append("金币 +%d" % rgold)
+	var rew: Dictionary = tpl.get("rewards", {}) if typeof(tpl.get("rewards", null)) == TYPE_DICTIONARY else {}
+	for ri_v in rew.get("items", []):
+		if typeof(ri_v) == TYPE_DICTIONARY:
+			var ri: Dictionary = ri_v as Dictionary
+			var iid := String(ri.get("item_id", ""))
+			var iname := String(GameState.ITEM_DB.get(iid, {"name": iid})["name"])
+			parts.append("%s ×%d" % [iname, int(ri.get("count", 1))])
+	var aff: Dictionary = rew.get("affection", {}) if typeof(rew.get("affection", null)) == TYPE_DICTIONARY else {}
+	for nk in aff.keys():
+		parts.append("%s好感 +%d" % [GameState.get_npc_display_name(String(nk)), int(aff[nk])])
+	return " ｜ ".join(parts)
+
+
+func _append_npc_quest_section(raw_npc_id: String) -> void:
+	# Opening dialogue with an NPC immediately advances any matching "talk" objective (e.g. showing bee_crystal to Selena)
+	GameState.notify_quest_event("talk", raw_npc_id)
+	var qmap := GameState.get_npc_quests(raw_npc_id)
+
+	for qid in qmap["turn_in"]:
+		var tpl: Dictionary = GameState.QUEST_TEMPLATES[qid]
+		var dlgs: Dictionary = tpl.get("dialogues", {})
+		var c := _card(Color("#e2f2d2"))
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 6)
+		var qtag := "主线" if String(tpl.get("kind", "")) == "main" else "支线"
+		vb.add_child(_lbl("★ [%s可交付] %s" % [qtag, String(tpl["title"])], 15, Color("#24592b")))
+		var comp_txt := String(dlgs.get("on_complete", ""))
+		if comp_txt != "":
+			vb.add_child(_lbl("“%s”" % comp_txt, 13, Color("#3a4d32")))
+		var rew_txt := _format_quest_rewards(tpl)
+		if rew_txt != "":
+			vb.add_child(_lbl("任务奖励：%s" % rew_txt, 12, Color("#3f6e33")))
+		var btn := Button.new()
+		btn.text = "★ 交付任务领取奖励"
+		var qcopy: String = qid
+		btn.pressed.connect(func():
+			GameState.complete_quest(qcopy)
+			_rebuild()
+		)
+		vb.add_child(btn)
+		c.add_child(vb)
+		_body.add_child(c)
+
+	for qid in qmap["available"]:
+		var tpl: Dictionary = GameState.QUEST_TEMPLATES[qid]
+		var dlgs: Dictionary = tpl.get("dialogues", {})
+		var c := _card(Color("#e4f3ef"))
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 6)
+		var qtag := "主线剧情" if String(tpl.get("kind", "")) == "main" else "支线任务"
+		vb.add_child(_lbl("✦ [%s] %s" % [qtag, String(tpl["title"])], 15, Color("#1c524a")))
+		var acc_txt := String(dlgs.get("on_accept", ""))
+		if acc_txt != "":
+			vb.add_child(_lbl("“%s”" % acc_txt, 13, Color("#2f4a45")))
+		vb.add_child(_lbl("目标：%s" % String(tpl.get("desc", "")), 12, Color("#49635d")))
+		var rew_txt := _format_quest_rewards(tpl)
+		if rew_txt != "":
+			vb.add_child(_lbl("预计奖励：%s" % rew_txt, 12, Color("#3c6e46")))
+		var btn := Button.new()
+		btn.text = "✦ 接取任务"
+		var qcopy: String = qid
+		btn.pressed.connect(func():
+			AudioSynth.play_ui_click()
+			GameState.accept_quest(qcopy)
+			_rebuild()
+		)
+		vb.add_child(btn)
+		c.add_child(vb)
+		_body.add_child(c)
+
+	for qid in qmap["in_progress"]:
+		var tpl: Dictionary = GameState.QUEST_TEMPLATES[qid]
+		var q: Dictionary = GameState.active_quests[qid]
+		var dlgs: Dictionary = tpl.get("dialogues", {})
+		var c := _card(Color("#f4ead4"))
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 4)
+		vb.add_child(_lbl("… [进行中] %s" % String(tpl["title"]), 14, Color("#634922")))
+		var prog_txt := String(dlgs.get("in_progress", ""))
+		if prog_txt != "":
+			vb.add_child(_lbl("“%s”" % prog_txt, 12, Color("#5c4a32")))
+		if tpl.has("objectives") and typeof(tpl["objectives"]) == TYPE_ARRAY:
+			var objs: Array = tpl["objectives"]
+			var prog_arr: Array = q.get("obj_progress", [])
+			for i in objs.size():
+				var obj: Dictionary = objs[i] as Dictionary
+				var cur := int(prog_arr[i]) if i < prog_arr.size() else 0
+				var need := maxi(1, int(obj.get("count", 1)))
+				var mark := "✓" if cur >= need else "○"
+				var req_item := String(obj.get("required_item", ""))
+				var hint := ""
+				if req_item != "" and String(obj.get("type", "")) != "craft_infuse" and GameState.get_item_count(req_item) < 1:
+					var iname := String(GameState.ITEM_DB.get(req_item, {"name": req_item})["name"])
+					hint = "（需携带「%s」）" % iname
+				vb.add_child(_lbl("  %s %s (%d/%d)%s" % [mark, String(obj.get("desc", "")), cur, need, hint], 12, Color("#3b6637") if cur >= need else Color("#6e573b")))
+		c.add_child(vb)
+		_body.add_child(c)
+
+
 func _build_town_shop() -> void:
 	_title_lbl.text = "⚒ 铁匠巴顿 & 杂货铺   ｜   持有金币：%d" % GameState.gold
+	_append_npc_quest_section("shop")
 
-	# Blacksmith Upgrade Card
+	# 1. Existing +0..+5 Blacksmith Upgrade Card (preserved 100%)
 	var up_card := _card(Color("#f7eccd"))
 	var up_row := HBoxContainer.new()
 	var uv := VBoxContainer.new()
@@ -536,7 +695,83 @@ func _build_town_shop() -> void:
 	up_card.add_child(up_row)
 	_body.add_child(up_card)
 
-	# Buy & Craft Red Potion
+	# 2. v0.6.0 Elemental Infusion Slot Card (reusable gems, coexists with +5 upgrade!)
+	var inf_card := _card(Color("#e8f4f1"))
+	var iv := VBoxContainer.new()
+	iv.add_theme_constant_override("separation", 6)
+	iv.add_child(_lbl("✦ 元素灵石附魔槽（与 +5 强化独立共存，灵石解锁后可自由反复切换）", 14, Color("#1b544d")))
+	iv.add_child(_lbl("五属性相克：风 → 木 → 水 → 火 → 冰 → 风（克制 1.5× 伤害 ｜ 同属性或被克 0.6×）", 12, Color("#3a635d")))
+
+	# Forge Element Gem rows (always show wind gem recipe if not yet unlocked, plus any element whose core the player owns)
+	var forge_elems: Array[String] = []
+	for e_v in GameState.ELEMENT_SYSTEM.get("elements", ["wind", "wood", "water", "fire", "ice"]):
+		var elem := String(e_v)
+		if GameState.is_element_unlocked(elem):
+			continue
+		if elem == "wind" or GameState.get_item_count("%s_core" % elem) > 0:
+			forge_elems.append(elem)
+	for elem in forge_elems:
+		var core_id := "%s_core" % elem
+		var core_name := String(GameState.ITEM_DB.get(core_id, {"name": core_id})["name"])
+		var elbl := GameState.get_element_label(elem)
+		var frow := HBoxContainer.new()
+		frow.add_theme_constant_override("separation", 8)
+		var flbl := _lbl("锻造「%s之灵石」：需 %s ×1（持有 %d） + 原铁矿石 ×3（持有 %d）" % [
+			elbl, core_name, GameState.get_item_count(core_id), GameState.get_item_count("ore_chunk")
+		], 12, Color("#2b4f4a"))
+		flbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		frow.add_child(flbl)
+		var fbtn := Button.new()
+		fbtn.text = "锻造%s灵石" % elbl
+		var ecopy: String = elem
+		fbtn.pressed.connect(func():
+			GameState.craft_element_gem(ecopy)
+			_rebuild()
+		)
+		frow.add_child(fbtn)
+		iv.add_child(frow)
+
+	var unlocked_elems := GameState.get_unlocked_element_list()
+	if unlocked_elems.is_empty():
+		iv.add_child(_lbl("提示：击败元素精英怪获取「核心」后在此锻造灵石，即可为四把武器分别镶嵌属性！", 12, Color("#56706a")))
+	else:
+		for slot in [1, 2, 3, 4]:
+			var winfo: Dictionary = GameState.WEAPON_SLOTS[slot]
+			var cur_e := GameState.get_weapon_element(slot)
+			var wrow := HBoxContainer.new()
+			wrow.add_theme_constant_override("separation", 6)
+			var wlbl := _lbl("[%d] %s（当前：%s）" % [slot, String(winfo["name"]), GameState.get_element_label(cur_e)], 13, Color("#244540"))
+			wlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			wrow.add_child(wlbl)
+
+			var clear_b := Button.new()
+			clear_b.text = "无属性"
+			clear_b.disabled = cur_e == "none"
+			var scopy: int = slot
+			clear_b.pressed.connect(func():
+				AudioSynth.play_ui_click()
+				GameState.set_weapon_element(scopy, "none")
+				_rebuild()
+			)
+			wrow.add_child(clear_b)
+
+			for ue in unlocked_elems:
+				var eb := Button.new()
+				eb.text = "镶嵌·%s" % GameState.get_element_label(ue)
+				eb.disabled = cur_e == ue
+				var ucopy: String = ue
+				eb.pressed.connect(func():
+					AudioSynth.play_level_up()
+					GameState.set_weapon_element(scopy, ucopy)
+					_rebuild()
+				)
+				wrow.add_child(eb)
+			iv.add_child(wrow)
+
+	inf_card.add_child(iv)
+	_body.add_child(inf_card)
+
+	# 3. Buy & Craft Red Potion
 	var pot_card := _card()
 	var pr := HBoxContainer.new()
 	pr.add_theme_constant_override("separation", 10)
@@ -566,15 +801,19 @@ func _build_town_shop() -> void:
 	pot_card.add_child(pr)
 	_body.add_child(pot_card)
 
-	# Sell Monster Materials & Gathered Goods
-	_body.add_child(_lbl("出售素材换取金币", 14, Color("#4f381c")))
-	var sell_ids := ["slime_gel", "bee_stinger", "bee_crystal", "berry", "wood_branch", "ore_chunk"]
-	for sid in sell_ids:
+	# 4. Sell Monster Materials & Harvested Crops
+	_body.add_child(_lbl("出售素材与农作物换取金币", 14, Color("#4f381c")))
+	var blocked_cats := ["key_item", "quest_item", "element_gem", "consumable"]
+	for sid_v in GameState.inventory.keys():
+		var sid := String(sid_v)
 		var qty := GameState.get_item_count(sid)
-		if qty <= 0:
+		if qty <= 0 or not GameState.ITEM_DB.has(sid):
 			continue
 		var info: Dictionary = GameState.ITEM_DB[sid]
-		var price: int = int(info["sell_price"])
+		var price: int = int(info.get("sell_price", 0))
+		var raw_cat := String(info.get("raw_category", "material"))
+		if price <= 0 or blocked_cats.has(raw_cat):
+			continue
 		var sc := _card()
 		var sr := HBoxContainer.new()
 		var sl := _lbl("%s ×%d  （单价 %d 金币）" % [String(info["name"]), qty, price], 14)
@@ -597,18 +836,20 @@ func _build_town_shop() -> void:
 func _build_town_mayor() -> void:
 	_title_lbl.text = "🌿 镇长 艾琳 · 伊尔薇亚小镇"
 	GameState.notify_town_visited()
+	_append_npc_quest_section("mayor")
 	var c := _card()
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 8)
 	vb.add_child(_lbl("“欢迎来到伊尔薇亚，年轻的旅人！暖阳草甸上的风今天格外柔和呢。”", 15))
 	vb.add_child(_lbl("“最近东南边花篱里的野蜂变得有些暴躁，靠近时它们头顶会亮起红色菱形警告。记得善用空格跳跃翻过黄绿花篱，边后退边拉弓风筝它们！”", 13, Color("#594731")))
-	vb.add_child(_lbl("“广场北边的木质公告板贴着新的城镇委托；如果收集到了稀有的野蜂结晶，一定要带给巴顿大叔强化你的风语长弓。”", 13, Color("#594731")))
+	vb.add_child(_lbl("“广场西边的石井旁新来了一位灵脉学者赛琳娜，磨坊的莉莉安与游侠芙蕾雅也都在广场上，有空可以多和大家聊聊！”", 13, Color("#594731")))
 	c.add_child(vb)
 	_body.add_child(c)
 
 
 func _build_town_inn() -> void:
 	_title_lbl.text = "🏡 旅馆老板 米拉"
+	_append_npc_quest_section("inn")
 	var c := _card()
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 8)
@@ -621,6 +862,29 @@ func _build_town_inn() -> void:
 		close_panel()
 	)
 	vb.add_child(b)
+	c.add_child(vb)
+	_body.add_child(c)
+
+
+func _build_story_npc(npc_id: String) -> void:
+	var info := GameState.get_npc_info(npc_id)
+	var icon := "🌾" if npc_id == "lilian" else ("🔮" if npc_id == "selena" else "🐾")
+	var aff := GameState.get_affection(npc_id)
+	_title_lbl.text = "%s %s · %s   ｜   ♡ 好感度：%d" % [icon, String(info.get("name", npc_id)), String(info.get("title", "")), aff]
+	_append_npc_quest_section(npc_id)
+
+	var c := _card()
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8)
+	vb.add_child(_lbl("“%s”" % String(info.get("default_greeting", "你好，旅人！")), 14, Color("#3a2b1a")))
+
+	if npc_id == "lilian":
+		vb.add_child(_lbl("✦ 磨坊南侧已开辟 6 块「暖阳农园」空地（已预留农田状态接口，完整播种/浇水/烘焙交互将在下一阶段开放）。", 12, Color("#6b593c")))
+	elif npc_id == "selena":
+		vb.add_child(_lbl("✦ 灵脉笔记：五元素循环为「风 → 木 → 水 → 火 → 冰 → 风」，克制造成 1.5× 伤害，同属性或被克为 0.6×。", 12, Color("#2f5c59")))
+	elif npc_id == "freya":
+		vb.add_child(_lbl("✦ 游侠札记：随行宠物伙伴与互动约会系统已预留底层档案接口，完整界面将在下一阶段实装。", 12, Color("#49633e")))
+
 	c.add_child(vb)
 	_body.add_child(c)
 
@@ -648,7 +912,7 @@ func _build_road_sign() -> void:
 	var c := _card()
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
-	vb.add_child(_lbl("↗ 东北方向：伊尔薇亚小镇（委托公告板 / 铁匠铺 / 篝火休整）", 15, Color("#402d16")))
+	vb.add_child(_lbl("↗ 东北方向：伊尔薇亚小镇（委托公告板 / 铁匠铺 / 磨坊农园 / 广场石井 / 篝火）", 15, Color("#402d16")))
 	vb.add_child(_lbl("↘ 东南方向：篱笆野蜂林地（Lv.2 野蜂与 Lv.3 精英蜂王，可空格跳过花篱）", 14, Color("#63491c")))
 	vb.add_child(_lbl("↖ 西北方向：幽绿林间小径（树冠树荫、浆果丛、树枝与原铁矿）", 14, Color("#355c37")))
 	c.add_child(vb)
@@ -659,10 +923,12 @@ func _build_road_sign() -> void:
 class _WorldMapCanvas extends Control:
 	var _pos_cb: Callable
 	var _enemies_cb: Callable
+	var _npcs_cb: Callable
 
-	func setup(pos_cb: Callable, enemies_cb: Callable) -> void:
+	func setup(pos_cb: Callable, enemies_cb: Callable, npcs_cb: Callable = Callable()) -> void:
 		_pos_cb = pos_cb
 		_enemies_cb = enemies_cb
+		_npcs_cb = npcs_cb
 
 	func _draw() -> void:
 		var rect := Rect2(Vector2.ZERO, size)
@@ -672,42 +938,78 @@ class _WorldMapCanvas extends Control:
 
 		var map_pt := func(wx: float, wz: float) -> Vector2:
 			return Vector2(
-				((wx + WorldMath.HALF_SIZE) / WorldMath.WORLD_SIZE) * size.x,
-				((wz + WorldMath.HALF_SIZE) / WorldMath.WORLD_SIZE) * size.y
+				((wx - WorldMath.WORLD_MIN.x) / WorldMath.WORLD_SIZE) * size.x,
+				((wz - WorldMath.WORLD_MIN.y) / WorldMath.WORLD_SIZE) * size.y
 			)
 
-		# Regions
+		# Wild Regions (exact coordinates preserved!)
 		var wp: Vector2 = map_pt.call(WorldMath.WOODLAND_CENTER.x, WorldMath.WOODLAND_CENTER.y)
-		draw_circle(wp, 85.0, Color(0.24, 0.44, 0.31, 0.55))
-		draw_string(font, wp + Vector2(-48, 0), "幽绿林间小径", HORIZONTAL_ALIGNMENT_CENTER, 96, 13, Color("#e8f5d6"))
+		draw_circle(wp, 64.0, Color(0.24, 0.44, 0.31, 0.55))
 
 		var bp: Vector2 = map_pt.call(WorldMath.BEE_GLADE_CENTER.x, WorldMath.BEE_GLADE_CENTER.y)
-		draw_rect(Rect2(bp - Vector2(68, 52), Vector2(136, 104)), Color(0.86, 0.89, 0.44, 0.48))
-		draw_rect(Rect2(bp - Vector2(68, 52), Vector2(136, 104)), Color("#59804a"), false, 2.0)
-		draw_string(font, bp + Vector2(-50, 6), "篱笆野蜂林地", HORIZONTAL_ALIGNMENT_CENTER, 100, 13, Color("#3b4a1d"))
+		draw_rect(Rect2(bp - Vector2(54, 34), Vector2(108, 68)), Color(0.86, 0.89, 0.44, 0.48))
+		draw_rect(Rect2(bp - Vector2(54, 34), Vector2(108, 68)), Color("#59804a"), false, 2.0)
 
-		var mp: Vector2 = map_pt.call(0.0, 12.0)
-		draw_string(font, mp + Vector2(-48, 22), "新手暖阳草甸", HORIZONTAL_ALIGNMENT_CENTER, 96, 13, Color("#3a4d1e"))
+		# 90m x 80m Pelican-Town Elvia Town lawn backdrop
+		var t_tl: Vector2 = map_pt.call(WorldMath.TOWN_MIN.x, WorldMath.TOWN_MIN.y)
+		var t_br: Vector2 = map_pt.call(WorldMath.TOWN_MAX.x, WorldMath.TOWN_MAX.y)
+		var town_rect := Rect2(t_tl, t_br - t_tl)
+		draw_rect(town_rect, Color("#b0d175"))
+		draw_rect(town_rect, Color("#6b8c49"), false, 2.0)
 
-		# Roads
+		# Country Dirt Roads
 		for road in [WorldMath.MAIN_ROAD, WorldMath.GLADE_ROAD, WorldMath.FOREST_TRAIL]:
 			var pts := PackedVector2Array()
 			for p in road:
 				pts.append(map_pt.call(p.x, p.y))
-			draw_polyline(pts, Color("#e5d5a7"), 6.0, true)
+			draw_polyline(pts, Color("#e5d5a7"), 5.0, true)
 
-		# Elvia Town
-		var tp: Vector2 = map_pt.call(WorldMath.TOWN_CENTER.x, WorldMath.TOWN_CENTER.y)
-		draw_circle(tp, 34.0, Color("#dbd2bc"))
-		draw_circle(tp, 9.0, Color("#f2b646"))
-		draw_string(font, tp + Vector2(-48, -16), "★ 伊尔薇亚小镇", HORIZONTAL_ALIGNMENT_CENTER, 104, 13, Color("#4a2f12"))
+		# Winding Town Cobblestone Lanes
+		for tpath in WorldMath.TOWN_PATHS:
+			var tpts := PackedVector2Array()
+			for p in tpath:
+				tpts.append(map_pt.call((p as Vector2).x, (p as Vector2).y))
+			draw_polyline(tpts, Color("#ded6bf"), 4.0, true)
+
+		# NE -> SW Town Creek
+		var cpts := PackedVector2Array()
+		for cp in WorldMath.CREEK_PATH:
+			cpts.append(map_pt.call(cp.x, cp.y))
+		draw_polyline(cpts, Color("#49b6cf"), 6.5, true)
+
+		# 2 Wood-Stone Arch Bridges across the creek
+		for br in WorldMath.BRIDGES:
+			var bc: Vector2 = br["center"]
+			var bp2: Vector2 = map_pt.call(bc.x, bc.y)
+			draw_rect(Rect2(bp2 - Vector2(7, 4), Vector2(14, 8)), Color("#a3703e"))
+			draw_rect(Rect2(bp2 - Vector2(7, 4), Vector2(14, 8)), Color("#4d331a"), false, 1.2)
+
+		# Region Labels drawn AFTER roads and positioned cleanly clear of road lines!
+		var wl_lbl: Vector2 = map_pt.call(-37.0, -5.0)
+		draw_string(font, wl_lbl + Vector2(-46, 4), "幽绿林间小径", HORIZONTAL_ALIGNMENT_CENTER, 92, 12, Color("#e8f5d6"))
+		draw_string(font, bp + Vector2(-48, 22), "篱笆野蜂林地", HORIZONTAL_ALIGNMENT_CENTER, 96, 12, Color("#3b4a1d"))
+		var mp: Vector2 = map_pt.call(-5.0, 32.0)
+		draw_string(font, mp + Vector2(-46, 4), "新手暖阳草甸", HORIZONTAL_ALIGNMENT_CENTER, 92, 12, Color("#3a4d1e"))
+		draw_string(font, Vector2(t_tl.x + 8.0, t_tl.y + 16.0), "★ 伊尔薇亚小镇 (90m×80m)", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#3f2a10"))
 
 		# Enemies
 		if _enemies_cb.is_valid():
 			for e in _enemies_cb.call():
 				if is_instance_valid(e) and e.alive:
 					var ep: Vector2 = map_pt.call(e.position.x, e.position.z)
-					draw_circle(ep, 5.5 if e.kind == "hornet_queen" else 3.5, Color("#e33b32"))
+					draw_circle(ep, 5.0 if e.kind == "hornet_queen" else 3.2, Color("#e33b32"))
+
+		# Live Dynamic Town NPC Markers bound directly to TownNpcAgent.global_position!
+		if _npcs_cb.is_valid():
+			for npc in _npcs_cb.call():
+				if not is_instance_valid(npc):
+					continue
+				var np3: Vector3 = npc.global_position
+				var np2: Vector2 = map_pt.call(np3.x, np3.z)
+				var ncol: Color = npc.map_color
+				draw_circle(np2, 8.5, Color("#241b12"))
+				draw_circle(np2, 7.2, ncol)
+				draw_string(font, np2 + Vector2(-6.0, 4.0), String(npc.short_badge), HORIZONTAL_ALIGNMENT_CENTER, 12.0, 10, Color("#1b130a"))
 
 		# Player
 		if _pos_cb.is_valid():

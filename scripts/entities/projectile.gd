@@ -9,6 +9,7 @@ const SOLID_MASK := 1 << 3 # Layer 4 = SolidObstacle
 const ARROW_OBSTACLE_MASK := (1 << 3) | (1 << 4) # Layer 4 + Layer 5 (JumpableHedge)
 
 var proj_kind: String = "arrow" # "arrow" | "sword_wave" | "boomerang_axe"
+var attack_element: String = "none"
 var direction: Vector3 = Vector3.FORWARD
 var speed: float = 28.0
 var damage: float = 16.0
@@ -52,9 +53,11 @@ func setup(
 	enemies_provider: Callable,
 	scale_mult: float = 1.0,
 	kind: String = "arrow",
-	return_target: Node3D = null
+	return_target: Node3D = null,
+	atk_elem: String = "none"
 ) -> void:
 	proj_kind = kind
+	attack_element = atk_elem
 	_return_target = return_target
 	direction = Vector3(dir.x, 0.0, dir.z).normalized()
 	if direction.length_squared() < 0.001:
@@ -307,7 +310,7 @@ func _physics_process(delta: float) -> void:
 			var eid: int = int(h["eid"])
 			var h_pt: Vector3 = h["pt"]
 			_hit_ids[eid] = true
-			enemy_obj.take_hit(damage, direction * knockback, is_crit, slow_duration)
+			enemy_obj.take_hit(damage, direction * knockback, is_crit, slow_duration, attack_element)
 			if _vfx != null:
 				_vfx.spawn_burst(h_pt, trail_color, 7, 3.8, 7.0, 0.78)
 			pierce_left -= 1
