@@ -19,15 +19,12 @@ var _floaters: Array[Dictionary] = []
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_TOP_LEFT)
-	position = Vector2.ZERO
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_sync_viewport_size()
-	get_viewport().size_changed.connect(_sync_viewport_size)
 
 
 func _sync_viewport_size() -> void:
-	size = get_viewport().get_visible_rect().size
+	pass
 
 
 func spawn_floating_text(world_pos: Vector3, text: String, color: Color, font_size: int = 16, life: float = 0.95) -> void:

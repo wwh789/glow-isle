@@ -188,7 +188,7 @@ static func load_config() -> Dictionary:
 			"reward_gold": int(rewards.get("gold", 0)),
 			"rewards": rewards,
 			"dialogues": (src.get("dialogues", {}) as Dictionary).duplicate(true),
-			"auto_complete": false,
+			"auto_complete": bool(src.get("auto_complete", false)),
 			"desc": "；".join(desc_parts) if not desc_parts.is_empty() else String(src.get("title", qid))
 		}
 	result["quests"] = quests_dict

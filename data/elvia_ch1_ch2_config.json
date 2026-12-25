@@ -44,6 +44,7 @@
         "liked": ["berry", "wood_branch", "jade_melon"],
         "disliked": ["slime_gel"]
       },
+      "gift_hint": "最爱刚出炉的「暖炉甜莓派」，平时也很喜欢「林间甜莓」和「翡翠藤瓜」。",
       "default_greeting": "今天面粉磨得很细，烤炉也正暖和着呢！要不要顺便看看菜园里的收成？"
     },
     {
@@ -55,10 +56,11 @@
       "home_zone": "elvia_town_well",
       "position_hint": "小镇西侧·青苔古石井旁（入夜在温馨旅馆）",
       "gift_preferences": {
-        "loved": ["wind_crystal_shard", "moon_lavender_tea", "ancient_rubbing"],
-        "liked": ["bee_crystal", "ore_chunk", "wood_core_fragment"],
+        "loved": ["bee_crystal", "wind_crystal_shard", "moon_lavender_tea", "ancient_rubbing"],
+        "liked": ["ore_chunk", "wood_core_fragment"],
         "disliked": ["bee_stinger"]
       },
+      "gift_hint": "最爱蕴含灵脉的「野蜂的结晶」与「高地风晶碎」，平时也乐于收集原铁矿石。",
       "default_greeting": "古石井的水纹又产生微弱共振了……旅人，你在野外有没有发现新的元素样本？"
     },
     {
@@ -70,10 +72,11 @@
       "home_zone": "woodland_entrance_camp",
       "position_hint": "幽绿林间小径入口 / 小镇篝火旁",
       "gift_preferences": {
-        "loved": ["grilled_skewer", "frost_berry", "stinger_arrow_bundle"],
-        "liked": ["bee_stinger", "pet_treat_berry", "wind_feather"],
+        "loved": ["pet_treat_berry", "grilled_skewer", "frost_berry", "stinger_arrow_bundle"],
+        "liked": ["berry", "sweet_berry_pie", "bee_stinger", "wind_feather"],
         "disliked": ["slime_gel"]
       },
+      "gift_hint": "最爱给伙伴准备的「甜莓宠物饼干」，平时也喜欢林间甜莓与游侠素材。",
       "default_greeting": "哟，弓弦保养得不错嘛！小家伙今天精力很足，随时可以跟你出门兜风。"
     }
   ],
@@ -88,11 +91,11 @@
       "element": "none",
       "effect": {
         "crop_id": "berry",
-        "grow_days": 2,
-        "yield_min": 2,
-        "yield_max": 3
+        "grow_days": 1,
+        "yield_min": 3,
+        "yield_max": 4
       },
-      "description": "种在暖阳农园里的甜莓种子，浇水 2 个清晨即可收获新鲜林间甜莓。"
+      "description": "种在暖阳农园里的甜莓种子，浇水睡一觉（1 个清晨）即可收获 3~4 颗新鲜林间甜莓。"
     },
     {
       "id": "jade_melon_seed",
@@ -420,14 +423,169 @@
   ],
   "quests": [
     {
-      "id": "ch1_crystal_mystery",
+      "id": "ch1_well_companion",
       "chapter": 1,
       "type": "main",
+      "title": "古井旁的毛球",
+      "prereq_quests": ["visit_town"],
+      "giver_npc": "erin",
+      "turn_in_npc": "erin",
+      "auto_complete": true,
+      "auto_trigger_toast": "艾琳说古石井旁来了只毛茸茸的幼年风铃狐，快去井边直接拾取 2 颗甜莓喂它吧！",
+      "objectives": [
+        {
+          "type": "pet_feed",
+          "target": "pet_wind_fox",
+          "required_item": "berry",
+          "count": 2,
+          "consume": true,
+          "desc": "在古石井旁直接拾取 2 颗甜莓，喂食并收养幼年风铃狐"
+        }
+      ],
+      "rewards": {
+        "exp": 75,
+        "gold": 20,
+        "items": [
+          { "item_id": "sweet_berry_seed", "count": 2 },
+          { "item_id": "pet_treat_berry", "count": 2 }
+        ],
+        "affection": { "freya": 15 },
+        "unlocks": ["npc_freya", "system_pets", "pet_wind_fox"]
+      },
+      "dialogues": {
+        "on_accept": "古石井旁躲着一只系着青碧风带的小狐狸，最爱林间甜莓。井花坛东边就放着甜莓丛，去拾取 2 颗直接喂给它吧！",
+        "in_progress": "前往广场中央的青苔古石井，拾取井畔甜莓丛里的 2 颗甜莓喂食幼年风铃狐。",
+        "on_complete": "风铃叮当，小家伙真的认你为主人啦！以后它不仅会跟着你走过拱桥，还会主动跑去叼回掉落物哦。"
+      }
+    },
+    {
+      "id": "cozy_first_harvest",
+      "chapter": 1,
+      "type": "main",
+      "title": "暖阳农园的第一茬甜莓",
+      "prereq_quests": ["ch1_well_companion"],
+      "giver_npc": "lilian",
+      "turn_in_npc": "lilian",
+      "auto_complete": true,
+      "auto_trigger_toast": "拿到甜莓种子啦！去西南磨坊旁的 1 号体验田播种浇水，篝火睡一觉清晨就能收获！",
+      "objectives": [
+        {
+          "type": "farm_plant",
+          "target": "sweet_berry_seed",
+          "count": 1,
+          "desc": "在磨坊南侧 1 号体验田播下甜莓种子并浇水"
+        },
+        {
+          "type": "farm_harvest",
+          "target": "berry",
+          "count": 1,
+          "desc": "在篝火睡至清晨，收获成熟的林间甜莓"
+        }
+      ],
+      "rewards": {
+        "exp": 60,
+        "gold": 15,
+        "items": [],
+        "affection": { "lilian": 10 },
+        "unlocks": []
+      },
+      "dialogues": {
+        "on_accept": "1 号体验田已经帮你松好土啦！种下甜莓种子浇透清水，去广场篝火睡一觉，明天清晨就能摘到水灵灵的甜莓哦。",
+        "in_progress": "播种浇水后去广场中央篝火休整至次日 07:00，再回暖阳农园收获成熟甜莓！",
+        "on_complete": "哇，第一茬甜莓就长得这么饱满！快拿这些甜莓来磨坊烤一份暖呼呼的甜莓派吧。"
+      }
+    },
+    {
+      "id": "cozy_pie_and_gift",
+      "chapter": 1,
+      "type": "main",
+      "title": "甜莓派与第一份心意",
+      "prereq_quests": ["cozy_first_harvest"],
+      "giver_npc": "lilian",
+      "turn_in_npc": "lilian",
+      "auto_complete": true,
+      "auto_trigger_toast": "晨露甜莓丰收啦！找莉莉安烘焙暖炉甜莓派，再参考喜好线索送给任意居民吧。",
+      "objectives": [
+        {
+          "type": "bake_item",
+          "target": "sweet_berry_pie",
+          "count": 1,
+          "desc": "在磨坊主莉莉安处烘焙 1 份「暖炉甜莓派」"
+        },
+        {
+          "type": "give_gift",
+          "target": "any_npc",
+          "count": 1,
+          "desc": "参考社交面板喜好线索，向任意镇民送出第一份礼物"
+        }
+      ],
+      "rewards": {
+        "exp": 70,
+        "gold": 25,
+        "items": [
+          { "item_id": "sweet_berry_seed", "count": 2 }
+        ],
+        "affection": {},
+        "unlocks": []
+      },
+      "dialogues": {
+        "on_accept": "刚摘下的甜莓最适合烤派了！凑 3 颗甜莓和 6 金币就能在我这儿烤一份「暖炉甜莓派」，然后挑位喜欢的邻居送出第一份心意吧。",
+        "in_progress": "先找莉莉安烘焙暖炉甜莓派，再打开任意镇民的社交面板查看喜好线索并赠礼。",
+        "on_complete": "收到心意的笑容是不是比阳光还暖？你已经是伊尔薇亚真正的一份子啦！"
+      }
+    },
+    {
+      "id": "ch1_mill_reopen",
+      "chapter": 1,
+      "type": "main",
+      "title": "停转的暖橙风车",
+      "prereq_quests": ["cozy_pie_and_gift"],
+      "giver_npc": "lilian",
+      "turn_in_npc": "lilian",
+      "auto_complete": false,
+      "auto_trigger_toast": "莉莉安想修好停转的暖橙风车，帮她找齐树枝与矿石就能解锁全部 6 块农园菜畦！",
+      "objectives": [
+        {
+          "type": "collect",
+          "target": "wood_branch",
+          "count": 3,
+          "consume": true,
+          "desc": "收集柔韧树枝修补磨坊扇叶"
+        },
+        {
+          "type": "collect",
+          "target": "ore_chunk",
+          "count": 2,
+          "consume": true,
+          "desc": "收集原铁矿石加固风车轴承"
+        }
+      ],
+      "rewards": {
+        "exp": 80,
+        "gold": 35,
+        "items": [
+          { "item_id": "sweet_berry_seed", "count": 3 },
+          { "item_id": "jade_melon_seed", "count": 1 }
+        ],
+        "affection": { "lilian": 20 },
+        "unlocks": ["npc_lilian", "system_farming_6plots"]
+      },
+      "dialogues": {
+        "on_accept": "哎呀，风车扇叶卡住好些天啦。要是能凑齐 3 根柔韧树枝和 2 块原铁矿石帮我修好它，旁边全部 6 块菜园就归我们一起打理！",
+        "in_progress": "西北边的幽绿林间小径有不少柔韧树枝，草甸岩块可以开采原铁矿石，凑齐回来找莉莉安吧。",
+        "on_complete": "太棒了，暖橙风车重新转起来啦！全部 6 块暖阳农园菜畦已为你解锁，尽情享受田园时光吧！"
+      }
+    },
+    {
+      "id": "ch1_crystal_mystery",
+      "chapter": 1,
+      "type": "side",
       "title": "结晶里的风声",
       "prereq_quests": ["clear_woodland_boss"],
       "giver_npc": "erin",
       "turn_in_npc": "selena",
-      "auto_trigger_toast": "击败精英蜂王了！回伊尔薇亚小镇找镇长艾琳聊聊野蜂结晶的异样吧。",
+      "auto_complete": false,
+      "auto_trigger_toast": "小镇守护事件：击败精英蜂王了！回伊尔薇亚小镇找镇长艾琳聊聊野蜂结晶的异样吧。",
       "objectives": [
         {
           "type": "talk",
@@ -451,95 +609,15 @@
       }
     },
     {
-      "id": "ch1_mill_reopen",
-      "chapter": 1,
-      "type": "main",
-      "title": "停转的暖橙风车",
-      "prereq_quests": ["ch1_crystal_mystery"],
-      "giver_npc": "lilian",
-      "turn_in_npc": "lilian",
-      "auto_trigger_toast": "小镇西南侧的暖橙瓦磨坊小屋冒起了炊烟，去看看新搬来的邻居吧！",
-      "objectives": [
-        {
-          "type": "collect",
-          "target": "wood_branch",
-          "count": 4,
-          "consume": true,
-          "desc": "收集柔韧树枝修补磨坊扇叶"
-        },
-        {
-          "type": "collect",
-          "target": "ore_chunk",
-          "count": 3,
-          "consume": true,
-          "desc": "收集原铁矿石加固风车轴承"
-        },
-        {
-          "type": "farm_plant",
-          "target": "sweet_berry_seed",
-          "count": 1,
-          "desc": "在磨坊旁的暖阳农园种下第 1 粒甜莓种子并浇水"
-        }
-      ],
-      "rewards": {
-        "exp": 80,
-        "gold": 35,
-        "items": [
-          { "item_id": "sweet_berry_seed", "count": 3 },
-          { "item_id": "sweet_berry_pie", "count": 1 }
-        ],
-        "affection": { "lilian": 20 },
-        "unlocks": ["npc_lilian", "system_farming_6plots"]
-      },
-      "dialogues": {
-        "on_accept": "哎呀，风车又被北边吹来的怪风卡住了！你好呀，我是米拉表姐叫来重开磨坊的莉莉安。要是能凑齐些树枝和铁矿修好扇叶，旁边的菜地我也分你一半，刚出炉的莓果面包管够哦！",
-        "in_progress": "西北边的幽绿林间小径里有不少柔韧树枝和原铁矿石，修完后记得在旁边田块里种下一粒甜莓试试手感！",
-        "on_complete": "太棒了，风车转起来了！这片菜园以后就归我们一起打理啦——每天浇一次水，在广场篝火睡到清晨，就能看到嫩芽长大哦。"
-      }
-    },
-    {
-      "id": "ch1_well_companion",
-      "chapter": 1,
-      "type": "side",
-      "title": "古井旁的毛球",
-      "prereq_quests": ["ch1_crystal_mystery"],
-      "giver_npc": "freya",
-      "turn_in_npc": "freya",
-      "auto_trigger_toast": "青苔古石井旁好像躲着一只毛茸茸的小家伙……",
-      "objectives": [
-        {
-          "type": "pet_feed",
-          "target": "pet_wind_fox",
-          "required_item": "berry",
-          "count": 2,
-          "consume": true,
-          "desc": "用 2 颗林间甜莓安抚古石井旁的幼年风铃狐"
-        }
-      ],
-      "rewards": {
-        "exp": 75,
-        "gold": 30,
-        "items": [
-          { "item_id": "pet_treat_berry", "count": 2 }
-        ],
-        "affection": { "freya": 20 },
-        "unlocks": ["npc_freya", "system_pets", "pet_wind_fox"]
-      },
-      "dialogues": {
-        "on_accept": "嘘，别吓着它！这小家伙是循着你身上风结晶的味道从高地跑下来的。我是芙蕾雅，看你背着长弓，身手应该不赖吧？拿两颗甜莓喂它——要是它认了你，以后捡金币的活儿就归它了。",
-        "in_progress": "林间甜莓在西北林间小径的浆果丛就能采到，动作轻点，它最吃甜食这一套。",
-        "on_complete": "哈，它居然主动蹭你裤脚了！看来你比表面上更招小动物喜欢嘛。以后常来找我拿训练口粮，等你有空，咱俩再去高地比试射箭！"
-      }
-    },
-    {
       "id": "ch1_highland_scout",
       "chapter": 1,
-      "type": "main",
+      "type": "side",
       "title": "登上风车高地",
-      "prereq_quests": ["ch1_mill_reopen"],
+      "prereq_quests": ["ch1_crystal_mystery"],
       "giver_npc": "selena",
       "turn_in_npc": "selena",
-      "auto_trigger_toast": "小镇正北山隘的雾气散开了，前往「风车高地」调查风脉源头！",
+      "auto_complete": false,
+      "auto_trigger_toast": "小镇守护事件：小镇正北山隘的雾气散开了，可前往「风车高地」调查风脉源头。",
       "objectives": [
         {
           "type": "explore",
@@ -572,12 +650,13 @@
     {
       "id": "ch1_wind_boss",
       "chapter": 1,
-      "type": "main",
+      "type": "side",
       "title": "平息西风之翼",
       "prereq_quests": ["ch1_highland_scout"],
       "giver_npc": "erin",
       "turn_in_npc": "selena",
-      "auto_trigger_toast": "高地顶端的狂风骤起！建议在巴顿处强化武器后再迎战西风之翼。",
+      "auto_complete": false,
+      "auto_trigger_toast": "小镇守护事件：高地顶端的狂风骤起！建议在巴顿处强化武器后再迎战西风之翼。",
       "objectives": [
         {
           "type": "kill",
@@ -603,12 +682,13 @@
     {
       "id": "ch2_wind_infusion",
       "chapter": 2,
-      "type": "main",
+      "type": "side",
       "title": "第一枚元素灵石",
       "prereq_quests": ["ch1_wind_boss"],
       "giver_npc": "barton",
       "turn_in_npc": "barton",
-      "auto_trigger_toast": "带着风之灵核去找蓝瓦铁匠铺的巴顿大叔，开启武器元素附魔！",
+      "auto_complete": false,
+      "auto_trigger_toast": "支线守护：带着风之灵核去找蓝瓦铁匠铺的巴顿大叔，开启武器元素附魔！",
       "objectives": [
         {
           "type": "collect",
@@ -643,12 +723,13 @@
     {
       "id": "ch2_lost_caravan",
       "chapter": 2,
-      "type": "main",
+      "type": "side",
       "title": "迷雾中的商队铃声",
       "prereq_quests": ["ch2_wind_infusion"],
       "giver_npc": "mira",
       "turn_in_npc": "mira",
-      "auto_trigger_toast": "绿瓦温馨旅馆的米拉好像在为迟迟未归的商队发愁……",
+      "auto_complete": false,
+      "auto_trigger_toast": "支线守护：绿瓦温馨旅馆的米拉好像在为迟迟未归的商队发愁……",
       "objectives": [
         {
           "type": "explore",
@@ -689,12 +770,13 @@
     {
       "id": "ch2_wood_boss",
       "chapter": 2,
-      "type": "main",
+      "type": "side",
       "title": "斩断森之冠",
       "prereq_quests": ["ch2_lost_caravan"],
       "giver_npc": "freya",
       "turn_in_npc": "lilian",
-      "auto_trigger_toast": "翡翠古林深处的木灵脉正在剧烈脉动，装备好风属性武器迎战古树守卫！",
+      "auto_complete": false,
+      "auto_trigger_toast": "小镇守护事件：翡翠古林深处的木灵脉正在剧烈脉动，装备好风属性武器迎战古树守卫！",
       "objectives": [
         {
           "type": "kill",

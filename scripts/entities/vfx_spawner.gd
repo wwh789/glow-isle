@@ -17,6 +17,8 @@ var _horiz_crescent_mesh: ArrayMesh = null
 var _vert_cleave_mesh: ArrayMesh = null
 var _whirlwind_mesh: ArrayMesh = null
 var _fissure_spike_mesh: ArrayMesh = null
+var _petal_mesh: ArrayMesh = null
+var _heart_mesh: ArrayMesh = null
 
 
 func _ready() -> void:
@@ -27,25 +29,44 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
 
-	# 1. Gravity/burst particles
+	# 1. Gravity/burst & gentle upward drifting particles (petals, hearts, wind-bell sparkles)
 	for i in range(_particles.size() - 1, -1, -1):
 		var p := _particles[i]
-		p["age"] = float(p["age"]) + dt
+		var age := float(p["age"]) + dt
+		p["age"] = age
 		var max_life: float = p["life"]
 		var node: MeshInstance3D = p["node"]
-		if float(p["age"]) >= max_life or not is_instance_valid(node):
+		if age >= max_life or not is_instance_valid(node):
 			if is_instance_valid(node):
 				node.queue_free()
 			_particles.remove_at(i)
 			continue
-		var vel: Vector3 = p["vel"]
-		vel.y -= float(p["gravity"]) * dt
-		p["vel"] = vel
-		node.position += vel * dt
-		node.rotation += Vector3(dt * 5.0, dt * 6.0, 0.0)
-		var f := float(p["age"]) / max_life
-		var sc := lerpf(float(p["s0"]), 0.04, f)
-		node.scale = Vector3.ONE * sc
+		var f := age / max_life
+		if bool(p.get("drift", false)):
+			var sway_amp := float(p.get("sway_amp", 0.65))
+			var sway_phase := float(p.get("sway_phase", 0.0))
+			var rise_spd := float(p.get("rise_speed", 1.25))
+			var base_vel: Vector3 = p["vel"]
+			var sway_x := sin(age * 4.5 + sway_phase) * sway_amp
+			var sway_z := cos(age * 3.7 + sway_phase) * sway_amp * 0.65
+			node.position += Vector3(base_vel.x + sway_x, rise_spd, base_vel.z + sway_z) * dt
+			var spin_v: Vector3 = p.get("spin", Vector3(1.8, 2.4, 1.2))
+			node.rotation += spin_v * dt
+			var s0 := float(p["s0"])
+			var sc := s0
+			if f < 0.15:
+				sc = lerpf(s0 * 0.35, s0, f / 0.15)
+			elif f > 0.60:
+				sc = lerpf(s0, 0.04, (f - 0.60) / 0.40)
+			node.scale = Vector3.ONE * sc
+		else:
+			var vel: Vector3 = p["vel"]
+			vel.y -= float(p["gravity"]) * dt
+			p["vel"] = vel
+			node.position += vel * dt
+			node.rotation += Vector3(dt * 5.0, dt * 6.0, 0.0)
+			var sc := lerpf(float(p["s0"]), 0.04, f)
+			node.scale = Vector3.ONE * sc
 
 	# 2. Animated shader blade crescents (horizontal slashes, vertical/diagonal chops, whirlwind cyclones!)
 	for i in range(_shader_arcs.size() - 1, -1, -1):
@@ -573,3 +594,143 @@ func spawn_charge_telegraph(pos: Vector3, dir: Vector3, length: float = 11.0, wi
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	_telegraphs.append({"node": mi, "mat": mat, "age": 0.0, "life": duration})
+
+
+func _get_petal_mesh() -> ArrayMesh:
+	if _petal_mesh != null:
+		return _petal_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pts: Array[Vector3] = [
+		Vector3(0.0, 0.14, 0.0),
+		Vector3(-0.09, 0.02, 0.02),
+		Vector3(0.09, 0.02, 0.02),
+		Vector3(0.0, -0.13, -0.02)
+	]
+	st.add_vertex(pts[0]); st.add_vertex(pts[1]); st.add_vertex(pts[2])
+	st.add_vertex(pts[1]); st.add_vertex(pts[3]); st.add_vertex(pts[2])
+	# Back face so petals read crisply while tumbling from all camera angles
+	st.add_vertex(pts[0]); st.add_vertex(pts[2]); st.add_vertex(pts[1])
+	st.add_vertex(pts[2]); st.add_vertex(pts[3]); st.add_vertex(pts[1])
+	_petal_mesh = st.commit()
+	return _petal_mesh
+
+
+func _get_heart_mesh() -> ArrayMesh:
+	if _heart_mesh != null:
+		return _heart_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Thickened double-sided heart silhouette readable under the 46° slanted camera
+	var outline: Array[Vector2] = [
+		Vector2(0.0, -0.22),
+		Vector2(-0.18, -0.04),
+		Vector2(-0.22, 0.10),
+		Vector2(-0.14, 0.21),
+		Vector2(-0.04, 0.20),
+		Vector2(0.0, 0.11),
+		Vector2(0.04, 0.20),
+		Vector2(0.14, 0.21),
+		Vector2(0.22, 0.10),
+		Vector2(0.18, -0.04)
+	]
+	var center_f := Vector3(0.0, 0.03, 0.045)
+	var center_b := Vector3(0.0, 0.03, -0.045)
+	var n := outline.size()
+	for i in n:
+		var a := outline[i]
+		var b := outline[(i + 1) % n]
+		var pa := Vector3(a.x, a.y, 0.0)
+		var pb := Vector3(b.x, b.y, 0.0)
+		st.add_vertex(center_f); st.add_vertex(pa); st.add_vertex(pb)
+		st.add_vertex(center_b); st.add_vertex(pb); st.add_vertex(pa)
+	_heart_mesh = st.commit()
+	return _heart_mesh
+
+
+func _spawn_drift_particle(
+	mesh: Mesh,
+	pos: Vector3,
+	color: Color,
+	base_vel: Vector3,
+	rise_speed: float,
+	life: float,
+	scale_init: float,
+	sway_amp: float = 0.55,
+	glow_energy: float = 0.95
+) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = glow_energy
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = Vector3(randf_range(-0.3, 0.3), randf_range(0.0, TAU), randf_range(-0.3, 0.3))
+	mi.scale = Vector3.ONE * (scale_init * 0.35)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	_particles.append({
+		"node": mi,
+		"drift": true,
+		"vel": base_vel,
+		"rise_speed": rise_speed,
+		"sway_amp": sway_amp,
+		"sway_phase": randf_range(0.0, TAU),
+		"spin": Vector3(randf_range(-1.8, 1.8), randf_range(-2.6, 2.6), randf_range(-1.5, 1.5)),
+		"age": 0.0,
+		"life": life,
+		"s0": scale_init
+	})
+
+
+func spawn_wind_bell_celebration(pos: Vector3) -> void:
+	## Teal & gold wind-bell ring + rising sparkles + tiny warm pink hearts for adopting Wind-Bell Fox
+	spawn_shockwave_ring(pos, 2.4, Color("#6ef2de"), 0.72)
+	spawn_shockwave_ring(pos + Vector3(0.0, 0.25, 0.0), 1.6, Color("#ffe37d"), 0.56)
+	var sparkles := [Color("#6ef2de"), Color("#ffe580"), Color("#b8fff2"), Color("#fff7cc")]
+	for i in 14:
+		var ang := float(i) * TAU / 14.0 + randf_range(-0.2, 0.2)
+		var rad := randf_range(0.25, 1.1)
+		var origin := pos + Vector3(cos(ang) * rad, randf_range(0.35, 0.9), sin(ang) * rad)
+		var bvel := Vector3(cos(ang) * randf_range(0.25, 0.7), 0.0, sin(ang) * randf_range(0.25, 0.7))
+		_spawn_drift_particle(_box_mesh, origin, sparkles[i % sparkles.size()], bvel, randf_range(1.15, 2.05), randf_range(0.95, 1.45), randf_range(0.75, 1.15), 0.50, 1.25)
+	var hearts := [Color("#ff99b8"), Color("#ffb8ce")]
+	for j in 4:
+		var ang := float(j) * TAU / 4.0 + 0.4
+		var origin := pos + Vector3(cos(ang) * 0.55, randf_range(0.85, 1.25), sin(ang) * 0.55)
+		_spawn_drift_particle(_get_heart_mesh(), origin, hearts[j % hearts.size()], Vector3(cos(ang) * 0.2, 0.0, sin(ang) * 0.2), randf_range(1.1, 1.5), randf_range(1.15, 1.5), randf_range(0.95, 1.25), 0.35, 1.05)
+
+
+func spawn_petal_harvest(pos: Vector3, is_melon: bool = false) -> void:
+	## Warm glow ring + 12 fluttering petals/leaves when harvesting mature crops
+	var ring_col := Color("#88eb9a") if is_melon else Color("#ffe28c")
+	spawn_shockwave_ring(pos, 1.35, ring_col, 0.52)
+	var palette := [Color("#7be69a"), Color("#d4f58a"), Color("#fff2b2")] if is_melon else [Color("#ff9cb6"), Color("#ffe082"), Color("#fff5dc"), Color("#a6e37a")]
+	for i in 12:
+		var ang := float(i) * TAU / 12.0 + randf_range(-0.25, 0.25)
+		var origin := pos + Vector3(cos(ang) * randf_range(0.15, 0.72), randf_range(0.18, 0.55), sin(ang) * randf_range(0.15, 0.72))
+		var bvel := Vector3(cos(ang) * randf_range(0.55, 1.25), 0.0, sin(ang) * randf_range(0.55, 1.25))
+		_spawn_drift_particle(_get_petal_mesh(), origin, palette[i % palette.size()], bvel, randf_range(1.0, 1.85), randf_range(0.9, 1.35), randf_range(0.95, 1.45), 0.78, 0.82)
+
+
+func spawn_heart_bloom(pos: Vector3) -> void:
+	## Rising 3D coral-pink hearts + soft blush petals for loved NPC gifts
+	spawn_shockwave_ring(pos + Vector3(0.0, 0.2, 0.0), 1.45, Color("#ff9cb8"), 0.58)
+	var heart_cols := [Color("#ff6b93"), Color("#ff8fb0"), Color("#ff597b")]
+	for i in 7:
+		var ang := float(i) * TAU / 7.0 + randf_range(-0.2, 0.2)
+		var origin := pos + Vector3(cos(ang) * randf_range(0.22, 0.72), randf_range(1.15, 1.75), sin(ang) * randf_range(0.22, 0.72))
+		var bvel := Vector3(cos(ang) * randf_range(0.12, 0.35), 0.0, sin(ang) * randf_range(0.12, 0.35))
+		_spawn_drift_particle(_get_heart_mesh(), origin, heart_cols[i % heart_cols.size()], bvel, randf_range(1.05, 1.65), randf_range(1.15, 1.6), randf_range(0.92, 1.35), 0.38, 1.15)
+	var petal_cols := [Color("#ffd1df"), Color("#fff0f5"), Color("#ffadc6")]
+	for j in 8:
+		var ang := float(j) * TAU / 8.0 + 0.3
+		var origin := pos + Vector3(cos(ang) * randf_range(0.3, 0.9), randf_range(0.85, 1.45), sin(ang) * randf_range(0.3, 0.9))
+		var bvel := Vector3(cos(ang) * randf_range(0.35, 0.8), 0.0, sin(ang) * randf_range(0.35, 0.8))
+		_spawn_drift_particle(_get_petal_mesh(), origin, petal_cols[j % petal_cols.size()], bvel, randf_range(0.85, 1.45), randf_range(1.0, 1.45), randf_range(0.9, 1.35), 0.72, 0.85)

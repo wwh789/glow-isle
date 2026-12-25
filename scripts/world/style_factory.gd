@@ -1736,21 +1736,66 @@ static func create_arch_bridge(bridge: Dictionary) -> Node3D:
 	walk_body.add_child(walk_col)
 	root.add_child(walk_body)
 
-	# 4. Side Railing Solid Barriers (Layer 4 + "town_nav_source") keeping Hero & NPCs safely inside deck
+	# 4. Side Railing Solid Barriers + Creek-Bank Wing Walls (Layer 4 + "town_nav_source")
+	# Keeps Hero & NPCs safely inside deck even under diagonal W+D movement and jump arcs!
 	var rail_body := StaticBody3D.new()
 	rail_body.name = "BridgeRailings"
 	rail_body.collision_layer = 1 << 3
 	rail_body.collision_mask = 0
 	rail_body.set_meta("surface", "wood")
 	rail_body.add_to_group("town_nav_source")
-	for sx: float in [-half_w - 0.16, half_w + 0.16]:
+	for sx_sign: float in [-1.0, 1.0]:
+		var sx := sx_sign * (half_w + 0.16)
 		var rcol := CollisionShape3D.new()
 		var rbox := BoxShape3D.new()
-		rbox.size = Vector3(0.30, 1.80, length + 0.25)
+		rbox.size = Vector3(0.40, 3.0, length + 0.80)
 		rcol.shape = rbox
-		rcol.position = Vector3(sx, float(bridge["base_y"]) + 0.90, 0.0)
+		rcol.position = Vector3(sx, float(bridge["base_y"]) + 1.20, 0.0)
 		rail_body.add_child(rcol)
+
+		# Exterior wing-wall sealing the diagonal gap between bridge railing and creek bank barrier
+		var wcol := CollisionShape3D.new()
+		var wbox := BoxShape3D.new()
+		wbox.size = Vector3(1.50, 3.0, 5.2)
+		wcol.shape = wbox
+		wcol.position = Vector3(sx_sign * (half_w + 0.98), float(bridge["base_y"]) + 0.90, 0.0)
+		rail_body.add_child(wcol)
 	root.add_child(rail_body)
+
+	return root
+
+
+static func create_wellside_berry_bush() -> Node3D:
+	## Charming berry shrub + woven basket beside the Central Mossy Well so players can
+	## directly gather 2 sweet berries for adopting the Wind-Bell Fox right in town!
+	var root := Node3D.new()
+	root.add_child(make_drop_shadow(0.95, 0.80))
+
+	var leaf_mat := make_foliage_mat(Color("#9fd156"), Color("#4f9147"), Color("#325a37"), false)
+	var berry_mat := make_cel_mat(Color("#f03e56"), 0.36, 0.25)
+	var flower_mat := make_cel_mat(Color("#fff6de"), 0.25)
+	var basket_mat := make_arch_mat(PainterlyTextures.get_timber_wood_texture(), Color("#b8864c"), Vector2(1.4, 1.0), 0.12)
+
+	add_mesh(root, get_bush_leaf_mesh(), leaf_mat, Vector3(-0.10, 0.42, -0.05), Vector3(0, 22, 0), Vector3(1.08, 0.84, 1.05))
+	for k in 7:
+		var fa := float(k) * TAU / 7.0
+		var dot := SphereMesh.new()
+		dot.radius = 0.095; dot.height = 0.17; dot.radial_segments = 7; dot.rings = 4
+		add_mesh(root, dot, berry_mat, Vector3(-0.10 + cos(fa) * 0.46, 0.50 + (k % 2) * 0.16, -0.05 + sin(fa) * 0.44), Vector3.ZERO, Vector3.ONE, false)
+	for f_i in 3:
+		var fa := float(f_i) * TAU / 3.0 + 0.55
+		var bl := SphereMesh.new()
+		bl.radius = 0.065; bl.height = 0.08; bl.radial_segments = 6; bl.rings = 3
+		add_mesh(root, bl, flower_mat, Vector3(-0.10 + cos(fa) * 0.34, 0.72, -0.05 + sin(fa) * 0.34), Vector3.ZERO, Vector3.ONE, false)
+
+	# Small woven basket at the foot holding 2 bright sweet berries
+	var bsk := CylinderMesh.new()
+	bsk.top_radius = 0.26; bsk.bottom_radius = 0.20; bsk.height = 0.24; bsk.radial_segments = 10
+	add_mesh(root, bsk, basket_mat, Vector3(0.56, 0.12, 0.30))
+	var b_dot := SphereMesh.new()
+	b_dot.radius = 0.085; b_dot.height = 0.15; b_dot.radial_segments = 7; b_dot.rings = 4
+	add_mesh(root, b_dot, berry_mat, Vector3(0.50, 0.26, 0.26), Vector3.ZERO, Vector3.ONE, false)
+	add_mesh(root, b_dot, berry_mat, Vector3(0.62, 0.25, 0.34), Vector3.ZERO, Vector3.ONE, false)
 
 	return root
 

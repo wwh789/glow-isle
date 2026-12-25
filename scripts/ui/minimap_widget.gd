@@ -16,7 +16,16 @@ var npcs_ref: Array = []
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(MAP_RADIUS * 2.0 + 10.0, MAP_RADIUS * 2.0 + 10.0)
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_STOP
+
+
+func _has_point(point: Vector2) -> bool:
+	return point.distance_to(size * 0.5) <= MAP_RADIUS + 4.0
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		accept_event()
 
 
 func update_radar(p_pos: Vector3, p_dir: Vector3, enemies: Array, town_npcs: Array = []) -> void:

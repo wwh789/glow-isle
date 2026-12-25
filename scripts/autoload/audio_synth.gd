@@ -135,6 +135,18 @@ func play_whirlwind() -> void:
 	play_sfx("whirlwind", 0.07, 0.0)
 
 
+func play_wind_chime() -> void:
+	play_sfx("wind_chime", 0.02, 1.5)
+
+
+func play_harvest_chime() -> void:
+	play_sfx("harvest_chime", 0.03, 1.0)
+
+
+func play_loved_gift() -> void:
+	play_sfx("loved_gift", 0.02, 1.2)
+
+
 func _make_wav(samples: PackedFloat32Array, loop: bool = false) -> AudioStreamWAV:
 	var pcm := PackedByteArray()
 	pcm.resize(samples.size() * 2)
@@ -192,6 +204,10 @@ func _build_sfx_bank() -> void:
 	_sfx_cache["thud_foliage"] = _gen_noise_burst(0.08, 0.28, 0.72)
 	_sfx_cache["earth_slam"] = _gen_sweep(0.26, 220.0, 48.0, 0.42, 0.32)
 	_sfx_cache["whirlwind"] = _gen_sweep(0.24, 520.0, 920.0, 0.34, 0.30)
+	# 17. Cozy pastoral feedback chimes (Pet adoption wind chime, crop harvest, loved gift music box)
+	_sfx_cache["wind_chime"] = _gen_notes([1567.98, 1975.53, 2349.32, 2637.02], 0.095, 0.26)
+	_sfx_cache["harvest_chime"] = _gen_notes([523.25, 659.25, 783.99, 1046.50], 0.08, 0.28)
+	_sfx_cache["loved_gift"] = _gen_notes([587.33, 739.99, 880.0, 1108.73, 1174.66], 0.09, 0.28)
 
 
 func _gen_noise_burst(dur: float, amp: float, smooth: float) -> AudioStreamWAV:

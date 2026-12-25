@@ -39,12 +39,14 @@ var _toast_sub: Label
 var _toast_queue: Array[Dictionary] = []
 var _toast_active_timer: float = 0.0
 
+var _hud_hit_controls: Array[Control] = []
+var _sys_btns: Dictionary = {}
+var _autosave_lbl: Label
+var _autosave_timer: float = 0.0
+
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_TOP_LEFT)
-	position = Vector2.ZERO
-	_sync_viewport_size()
-	get_viewport().size_changed.connect(_sync_viewport_size)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = UiTheme.get_theme()
 
@@ -73,8 +75,35 @@ func _ready() -> void:
 	_refresh_clock()
 
 
-func _sync_viewport_size() -> void:
-	size = get_viewport().get_visible_rect().size
+func is_point_over_hud(screen_pt: Vector2) -> bool:
+	if not visible:
+		return false
+	for ctrl in _hud_hit_controls:
+		if not is_instance_valid(ctrl) or not ctrl.is_visible_in_tree():
+			continue
+		if ctrl == minimap:
+			var r := minimap.get_global_rect()
+			if screen_pt.distance_to(r.position + r.size * 0.5) <= MinimapWidget.MAP_RADIUS + 4.0:
+				return true
+		elif ctrl.get_global_rect().has_point(screen_pt):
+			return true
+	return false
+
+
+func get_system_button_rect(panel_id: String) -> Rect2:
+	if _sys_btns.has(panel_id):
+		var b: Button = _sys_btns[panel_id]
+		if is_instance_valid(b):
+			return b.get_global_rect()
+	return Rect2()
+
+
+func show_autosave_badge() -> void:
+	if _autosave_lbl == null:
+		return
+	_autosave_lbl.visible = true
+	_autosave_lbl.modulate.a = 1.0
+	_autosave_timer = 2.0
 
 
 func update_hud(delta: float, player_pos: Vector3, player_dir: Vector3, enemies: Array, town_npcs: Array = []) -> void:
@@ -109,6 +138,14 @@ func update_hud(delta: float, player_pos: Vector3, player_dir: Vector3, enemies:
 		_tutorial_timer -= delta
 		if _tutorial_timer <= 0.0:
 			_tutorial_card.visible = false
+
+	# Silent bottom-right autosave badge fade
+	if _autosave_timer > 0.0 and _autosave_lbl != null:
+		_autosave_timer -= delta
+		if _autosave_timer <= 0.0:
+			_autosave_lbl.visible = false
+		elif _autosave_timer < 0.6:
+			_autosave_lbl.modulate.a = clampf(_autosave_timer / 0.6, 0.0, 1.0)
 
 	# Update pickup feed timeouts
 	var dirty_pickup := false
@@ -155,7 +192,9 @@ func _build_top_left() -> void:
 	var top_row := HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 10)
 	top_row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	top_row.mouse_filter = Control.MOUSE_FILTER_STOP
 	col.add_child(top_row)
+	_hud_hit_controls.append(top_row)
 
 	# Sleek compact charcoal Level Crest ('1' matching reference screenshot!)
 	var lv_wrap := VBoxContainer.new()
@@ -209,7 +248,7 @@ func _build_top_left() -> void:
 	var gold_panel := PanelContainer.new()
 	gold_panel.add_theme_stylebox_override("panel", UiTheme.make_box(Color(0.12, 0.16, 0.14, 0.68), Color(0.72, 0.72, 0.58, 0.30), 4, 1, 7, 2))
 	_gold_label = Label.new()
-	_gold_label.text = "🪙 4   ✦ 1"
+	_gold_label.text = "金币 4   天赋 1"
 	_style_shadow_label(_gold_label, Color("#f7e79c"), 11)
 	gold_panel.add_child(_gold_label)
 	bottom_meta.add_child(gold_panel)
@@ -219,11 +258,12 @@ func _build_top_left() -> void:
 	_tutorial_card = PanelContainer.new()
 	_tutorial_card.visible = false
 	_tutorial_card.custom_minimum_size = Vector2(315, 0)
+	_tutorial_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	_tutorial_card.add_theme_stylebox_override("panel", UiTheme.make_box(Color(0.13, 0.15, 0.16, 0.86), Color("#e64a3e"), 8, 2, 12, 8))
 	var t_row := HBoxContainer.new()
 	t_row.add_theme_constant_override("separation", 8)
 	var t_lbl := Label.new()
-	t_lbl.text = "❗ 提示：怪物头上冒出红色菱形的“！”，说明它盯上你了。"
+	t_lbl.text = "[提示] 怪物头上冒出红色菱形的“！”，说明它盯上你了。"
 	t_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	t_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	t_lbl.add_theme_font_size_override("font_size", 13)
@@ -231,11 +271,13 @@ func _build_top_left() -> void:
 	t_row.add_child(t_lbl)
 	var close_b := Button.new()
 	close_b.text = "×"
+	close_b.focus_mode = Control.FOCUS_NONE
 	close_b.custom_minimum_size = Vector2(24, 24)
 	close_b.pressed.connect(func(): _tutorial_card.visible = false)
 	t_row.add_child(close_b)
 	_tutorial_card.add_child(t_row)
 	col.add_child(_tutorial_card)
+	_hud_hit_controls.append(_tutorial_card)
 
 
 func _make_slim_bar(w: int, h: int, fill_col: Color, init_txt: String, font_sz: int, txt_col: Color) -> Dictionary:
@@ -290,9 +332,10 @@ func _build_top_right() -> void:
 
 	minimap = MinimapWidget.new()
 	map_col.add_child(minimap)
+	_hud_hit_controls.append(minimap)
 
 	_clock_label = Label.new()
-	_clock_label.text = "春 1日  15:30"
+	_clock_label.text = "春 晴 1日  15:30"
 	_clock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_shadow_label(_clock_label, Color("#faf6e8"), 13)
 	map_col.add_child(_clock_label)
@@ -320,18 +363,21 @@ func _build_top_right() -> void:
 	sb_tex.content_margin_bottom = 12.0
 	quest_card.add_theme_stylebox_override("panel", sb_tex)
 	quest_card.custom_minimum_size = Vector2(226, 78)
+	quest_card.mouse_filter = Control.MOUSE_FILTER_STOP
 
 	_quest_list_box = VBoxContainer.new()
 	_quest_list_box.add_theme_constant_override("separation", 5)
+	_quest_list_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	quest_card.add_child(_quest_list_box)
 	col.add_child(quest_card)
+	_hud_hit_controls.append(quest_card)
 
 
 func _build_bottom_left() -> void:
 	var wrap := VBoxContainer.new()
 	wrap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	wrap.offset_left = 16
-	wrap.offset_right = 620
+	wrap.offset_right = 495
 	wrap.offset_top = -200
 	wrap.offset_bottom = -12
 	wrap.alignment = BoxContainer.ALIGNMENT_END
@@ -348,7 +394,9 @@ func _build_bottom_left() -> void:
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 10)
 	bar.alignment = BoxContainer.ALIGNMENT_BEGIN
+	bar.mouse_filter = Control.MOUSE_FILTER_STOP
 	wrap.add_child(bar)
+	_hud_hit_controls.append(bar)
 
 	# 4 Sleek Dark Rounded-Square Weapon/Tool Slots (1-4)
 	var w_group := HBoxContainer.new()
@@ -357,6 +405,7 @@ func _build_bottom_left() -> void:
 		var info: Dictionary = GameState.WEAPON_SLOTS[slot]
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(40, 40)
+		btn.focus_mode = Control.FOCUS_NONE
 		btn.text = "%d\n%s" % [slot, String(info["short"])]
 		btn.add_theme_font_size_override("font_size", 11)
 		btn.tooltip_text = "%s：%s" % [String(info["name"]), String(info["desc"])]
@@ -418,6 +467,7 @@ func _build_bottom_left() -> void:
 
 	var pot_btn := Button.new()
 	pot_btn.custom_minimum_size = Vector2(46, 40)
+	pot_btn.focus_mode = Control.FOCUS_NONE
 	pot_btn.tooltip_text = "按 F 饮用活力红药水（回复 45 HP）"
 	pot_btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color(0.16, 0.17, 0.15, 0.72), Color(0.86, 0.44, 0.40, 0.48), 8, 1, 2, 2))
 	pot_btn.pressed.connect(func(): GameState.use_red_potion())
@@ -441,6 +491,7 @@ func _build_bottom_left() -> void:
 
 	var ber_btn := Button.new()
 	ber_btn.custom_minimum_size = Vector2(44, 40)
+	ber_btn.focus_mode = Control.FOCUS_NONE
 	ber_btn.tooltip_text = "点击食用林间甜莓（回复 18 HP）"
 	ber_btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color(0.16, 0.17, 0.15, 0.68), Color(0.76, 0.72, 0.56, 0.32), 8, 1, 2, 2))
 	ber_btn.pressed.connect(func(): GameState.use_berry())
@@ -466,15 +517,31 @@ func _build_bottom_left() -> void:
 
 
 func _build_bottom_right() -> void:
+	var holder := VBoxContainer.new()
+	holder.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	holder.offset_left = -310
+	holder.offset_right = -14
+	holder.offset_top = -78
+	holder.offset_bottom = -12
+	holder.alignment = BoxContainer.ALIGNMENT_END
+	holder.add_theme_constant_override("separation", 4)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(holder)
+
+	_autosave_lbl = Label.new()
+	_autosave_lbl.text = "已自动存档"
+	_autosave_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_autosave_lbl.visible = false
+	_autosave_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_style_shadow_label(_autosave_lbl, Color("#d4f0a8"), 11)
+	holder.add_child(_autosave_lbl)
+
 	var row := HBoxContainer.new()
-	row.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	row.offset_left = -310
-	row.offset_right = -14
-	row.offset_top = -52
-	row.offset_bottom = -12
 	row.alignment = BoxContainer.ALIGNMENT_END
 	row.add_theme_constant_override("separation", 5)
-	add_child(row)
+	row.mouse_filter = Control.MOUSE_FILTER_STOP
+	holder.add_child(row)
+	_hud_hit_controls.append(row)
 
 	var sys_items := [
 		["inventory", "I", "背包"],
@@ -490,6 +557,7 @@ func _build_bottom_right() -> void:
 		var name_lbl: String = item[2]
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(44, 38)
+		btn.focus_mode = Control.FOCUS_NONE
 		btn.text = "%s\n%s" % [name_lbl, key_lbl]
 		btn.add_theme_font_size_override("font_size", 10)
 		btn.add_theme_stylebox_override("normal", UiTheme.make_box(Color(0.14, 0.17, 0.14, 0.68), Color(0.84, 0.80, 0.62, 0.30), 8, 1, 2, 2))
@@ -498,6 +566,7 @@ func _build_bottom_right() -> void:
 			panel_requested.emit(pid)
 		)
 		row.add_child(btn)
+		_sys_btns[pid] = btn
 
 
 func _build_bottom_center_toast() -> void:
@@ -511,6 +580,7 @@ func _build_bottom_center_toast() -> void:
 	_toast_card = PanelContainer.new()
 	_toast_card.visible = false
 	_toast_card.custom_minimum_size = Vector2(340, 48)
+	_toast_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast_card.add_theme_stylebox_override("panel", UiTheme.make_box(Color(0.11, 0.14, 0.14, 0.82), Color("#e6cb6e"), 10, 1, 16, 7))
 	var vb := VBoxContainer.new()
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -539,7 +609,7 @@ func _refresh_stats() -> void:
 	_mp_fill.size.x = 156.0 * clampf(GameState.mp / float(max_m), 0.0, 1.0)
 	_mp_text.text = "%d / %d" % [floori(GameState.mp), max_m]
 	_xp_fill.size.x = 156.0 * clampf(float(GameState.xp) / float(maxi(1, next_x)), 0.0, 1.0)
-	_gold_label.text = "🪙 %d   ✦ %d" % [GameState.gold, GameState.talent_points]
+	_gold_label.text = "金币 %d   天赋 %d" % [GameState.gold, GameState.talent_points]
 
 
 func _refresh_inventory() -> void:
@@ -583,26 +653,46 @@ func _refresh_skills() -> void:
 
 
 func _refresh_clock() -> void:
-	var raw := GameState.get_formatted_clock()
-	_clock_label.text = "春 " + raw.replace("☀ ", "").replace("🌅 ", "").replace("🌙 ", "")
+	_clock_label.text = "春 " + GameState.get_formatted_clock()
 
 
 func _refresh_quests() -> void:
 	for child in _quest_list_box.get_children():
+		_quest_list_box.remove_child(child)
 		child.queue_free()
 
-	var shown := 0
+	# Priority order: active main -> available main -> active side/commission -> available side/commission
+	var active_main: Array[String] = []
+	var active_other: Array[String] = []
 	for qid_v in GameState.active_quests.keys():
-		if shown >= 3:
-			break
 		var qid := String(qid_v)
 		if not GameState.QUEST_TEMPLATES.has(qid):
 			continue
+		if String(GameState.QUEST_TEMPLATES[qid].get("kind", "commission")) == "main":
+			active_main.append(qid)
+		else:
+			active_other.append(qid)
+
+	var avail_main: Array[String] = []
+	var avail_other: Array[String] = []
+	for qid_v in GameState.available_quests.keys():
+		var qid := String(qid_v)
+		if not GameState.QUEST_TEMPLATES.has(qid):
+			continue
+		if String(GameState.QUEST_TEMPLATES[qid].get("kind", "commission")) == "main":
+			avail_main.append(qid)
+		else:
+			avail_other.append(qid)
+
+	var shown := 0
+	for qid in active_main + active_other:
+		if shown >= 3:
+			break
 		var q: Dictionary = GameState.active_quests[qid]
 		var tpl: Dictionary = GameState.QUEST_TEMPLATES[qid]
 		var qkind := String(tpl.get("kind", "commission"))
 		var is_main := qkind == "main"
-		var icon := "🚩" if is_main else "📜"
+		var prefix := "[主线]" if is_main else ("[支线]" if qkind == "side" else "[委托]")
 		var prog := int(q["progress"])
 		var req := int(tpl["required"])
 		var suffix := " (%d/%d)" % [prog, req] if req > 1 else ""
@@ -613,34 +703,26 @@ func _refresh_quests() -> void:
 		row.add_theme_constant_override("separation", 4)
 		var lbl := Label.new()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.text = "%s %s%s%s" % [icon, String(tpl["title"]), suffix, done_tag]
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.text = "%s %s%s%s" % [prefix, String(tpl["title"]), suffix, done_tag]
 		lbl.add_theme_font_size_override("font_size", 12)
-		lbl.add_theme_color_override("font_color", Color("#2a5e32") if done_tag != "" else Color("#4a3622"))
+		lbl.add_theme_color_override("font_color", Color("#2a5e32") if done_tag != "" else (Color("#3b2814") if is_main else Color("#5e4a35")))
 		row.add_child(lbl)
-
-		if not is_main:
-			var tag := Label.new()
-			tag.text = "支线" if qkind == "side" else "委托"
-			tag.add_theme_font_size_override("font_size", 10)
-			tag.add_theme_color_override("font_color", Color("#9a7a5a"))
-			row.add_child(tag)
-
 		_quest_list_box.add_child(row)
 		shown += 1
 
-	for qid_v in GameState.available_quests.keys():
+	for qid in avail_main + avail_other:
 		if shown >= 3:
 			break
-		var qid := String(qid_v)
-		if not GameState.QUEST_TEMPLATES.has(qid):
-			continue
 		var tpl: Dictionary = GameState.QUEST_TEMPLATES[qid]
+		var is_main := String(tpl.get("kind", "")) == "main"
 		var giver_name := GameState.get_npc_display_name(String(tpl.get("giver_npc", "")))
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 4)
 		var lbl := Label.new()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.text = "✦ %s (找%s)" % [String(tpl["title"]), giver_name]
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.text = "%s %s (找%s)" % ["[主线]" if is_main else "◆", String(tpl["title"]), giver_name]
 		lbl.add_theme_font_size_override("font_size", 12)
 		lbl.add_theme_color_override("font_color", Color("#1e6156"))
 		row.add_child(lbl)

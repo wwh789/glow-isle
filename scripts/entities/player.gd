@@ -47,6 +47,9 @@ var _quick_draw_timer: float = 0.0
 var _pending_quick_shot: float = 0.0
 var _pending_vfx: Array[Dictionary] = []
 var _land_squash: float = 0.0
+var _world_attack_held: bool = false
+var _world_charge_held: bool = false
+var _world_charge_just_pressed: bool = false
 var capture_freeze: bool = false
 
 var _visual: Node3D
@@ -438,6 +441,32 @@ func update_aim(cam: Camera3D, mouse_pos: Vector2) -> void:
 			aim_dir = d.normalized()
 
 
+func set_world_attack_held(held: bool) -> void:
+	_world_attack_held = held
+
+
+func trigger_world_charge_press() -> void:
+	_world_charge_just_pressed = true
+	_world_charge_held = true
+
+
+func set_world_charge_held(held: bool) -> void:
+	_world_charge_held = held
+	if not held:
+		_world_charge_just_pressed = false
+
+
+func cancel_combat_inputs() -> void:
+	_world_attack_held = false
+	_world_charge_held = false
+	_world_charge_just_pressed = false
+	_is_charging = false
+	_charge_time = 0.0
+	_pending_quick_shot = 0.0
+	if _charge_ring != null:
+		_charge_ring.visible = false
+
+
 func take_enemy_hit(damage: float, push_dir: Vector3) -> void:
 	if _invuln_timer > 0.0:
 		return
@@ -587,21 +616,29 @@ func step_player(delta: float, input_blocked: bool) -> void:
 		if Input.is_action_just_pressed("skill_r"):
 			_cast_skill_r()
 
-		# Left-click continuous/tap primary attack
-		if Input.is_action_pressed("attack") and not _is_charging and _attack_cd <= 0.0 and _pending_quick_shot <= 0.0:
+		# Safety reset if physical mouse button was released outside viewport focus
+		if _world_attack_held and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_world_attack_held = false
+		if _world_charge_held and not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+			_world_charge_held = false
+
+		# Left-click continuous/tap primary attack (gated via _unhandled_input so HUD/modals never shoot!)
+		if _world_attack_held and not _is_charging and _attack_cd <= 0.0 and _pending_quick_shot <= 0.0:
 			_perform_primary_attack()
 
 		# Right-click: either interact near NPC/Board/Campfire OR Charged Wind Shot!
-		if Input.is_action_just_pressed("charge_attack"):
+		if _world_charge_just_pressed:
+			_world_charge_just_pressed = false
 			var near_npc := _world.get_nearest_interactable(position, 3.6) if _world != null else {}
 			if not near_npc.is_empty():
+				_world_charge_held = false
 				interacted_requested.emit()
 			elif GameState.active_slot == 2:
 				_pending_quick_shot = 0.0
 				_is_charging = true
 				_charge_time = 0.0
 		if _is_charging:
-			if Input.is_action_pressed("charge_attack") and GameState.active_slot == 2:
+			if _world_charge_held and GameState.active_slot == 2:
 				_charge_time = minf(0.75, _charge_time + delta)
 				_charge_ring.visible = true
 				var f := clampf(_charge_time / 0.65, 0.15, 1.0)
@@ -610,8 +647,7 @@ func step_player(delta: float, input_blocked: bool) -> void:
 			else:
 				_release_charged_shot()
 	else:
-		_is_charging = false
-		_charge_ring.visible = false
+		cancel_combat_inputs()
 
 	# Parabolic jump height simulation + seamless Layer 5 (JumpableHedge) clearance!
 	if jump_height > 0.0 or _jump_vel > 0.0:
@@ -637,7 +673,7 @@ func step_player(delta: float, input_blocked: bool) -> void:
 
 	# Calculate horizontal velocity (decoupled from aim direction!)
 	var spd := BASE_SPEED * GameState.get_move_speed_mult()
-	if _is_charging or _pending_quick_shot > 0.0 or (not input_blocked and Input.is_action_pressed("attack") and GameState.active_slot == 2):
+	if _is_charging or _pending_quick_shot > 0.0 or (not input_blocked and _world_attack_held and GameState.active_slot == 2):
 		spd *= GameState.get_draw_move_penalty()
 	if _sprint_timer > 0.0:
 		spd *= 1.95
@@ -669,7 +705,7 @@ func step_player(delta: float, input_blocked: bool) -> void:
 	_shadow.scale = Vector3(sh_scale, 1.0, sh_scale)
 
 	# Smoothly face mouse aim while shooting/charging/attacking, or face movement direction while exploring
-	var attacking_or_aiming := _is_charging or _pending_quick_shot > 0.0 or _bow_aim_hold > 0.0 or _swing_timer > 0.0 or (not input_blocked and Input.is_action_pressed("attack"))
+	var attacking_or_aiming := _is_charging or _pending_quick_shot > 0.0 or _bow_aim_hold > 0.0 or _swing_timer > 0.0 or (not input_blocked and _world_attack_held)
 	var look_dir := aim_dir if attacking_or_aiming else (move_vec if move_vec.length_squared() > 0.01 else aim_dir)
 	var target_yaw := atan2(look_dir.x, look_dir.z)
 	_visual.rotation.y = lerp_angle(_visual.rotation.y, target_yaw, minf(1.0, delta * 18.0))
@@ -684,7 +720,7 @@ func step_player(delta: float, input_blocked: bool) -> void:
 			if _vfx != null and randf() < 0.45:
 				_vfx.spawn_burst(position + Vector3(0, 0.1, 0), Color("#b9d66b"), 2, 1.6, 5.5, 0.55)
 
-	_animate_limbs(delta, moving, not input_blocked and Input.is_action_pressed("attack"))
+	_animate_limbs(delta, moving, not input_blocked and _world_attack_held)
 
 
 func _animate_limbs(delta: float, moving: bool, attack_held: bool) -> void:

@@ -16,13 +16,19 @@ signal weapon_changed(slot: int)
 signal elements_changed
 signal farm_changed
 signal pet_changed
+signal pet_adopted(pet_id: String)
+signal crop_harvested(plot_indices: Array, summary: Dictionary)
+signal loved_gift_given(npc_id: String, item_id: String, reaction_line: String)
 signal social_changed
+signal autosave_requested(reason: String)
+signal graphics_settings_changed(grass_density: String, shadows_enabled: bool)
 signal toast_requested(title: String, subtitle: String, accent: Color)
 signal pickup_notified(item_id: String, count: int)
 signal alert_tutorial_triggered
 
 const ContentLoader := preload("res://scripts/autoload/content_loader.gd")
 const SAVE_PATH := "user://elvia_arpg_save.json"
+const SETTINGS_PATH := "user://elvia_settings.json"
 const SAVE_VERSION := 2
 const UNGIFTABLE_CATEGORIES := ["key_item", "quest_item", "element_gem"]
 const PIE_RECIPE_BERRIES := 3
@@ -87,6 +93,7 @@ const BASE_NPC_DB := {
 			"liked": ["berry", "wind_feather", "sweet_berry_seed"],
 			"disliked": ["slime_gel", "bee_stinger"]
 		},
+		"gift_hint": "最爱甜点与鲜果，比如「暖炉甜莓派」和「翡翠藤瓜」。",
 		"default_greeting": "欢迎来到伊尔薇亚，年轻的旅人！暖阳草甸上的风今天格外柔和呢。"
 	},
 	"barton": {
@@ -99,6 +106,7 @@ const BASE_NPC_DB := {
 			"liked": ["ore_chunk", "wood_branch", "thorn_vine"],
 			"disliked": ["slime_gel"]
 		},
+		"gift_hint": "最爱稀有的锻造结晶，如「野蜂的结晶」与「高地风晶碎」。",
 		"default_greeting": "想打造武器还是来点红药水？只要材料带齐，老头子我随时开炉！"
 	},
 	"mira": {
@@ -111,6 +119,7 @@ const BASE_NPC_DB := {
 			"liked": ["jade_melon", "red_potion", "pet_treat_berry"],
 			"disliked": ["slime_gel", "ore_chunk"]
 		},
+		"gift_hint": "最爱香甜莓果与点心，送她「暖炉甜莓派」或「林间甜莓」准没错。",
 		"default_greeting": "走累了就在广场中央的篝火旁休息吧，睡到明天清晨 07:00 就能彻底恢复精神！"
 	}
 }
@@ -408,15 +417,16 @@ const TALENT_DB := {
 const BASE_QUEST_TEMPLATES := {
 	"visit_town": {
 		"id": "visit_town",
-		"title": "去镇上看看",
+		"title": "进镇拜访镇长艾琳",
 		"kind": "main",
-		"target_type": "visit_town",
-		"target_id": "elvia_town",
+		"target_type": "talk",
+		"target_id": "erin",
 		"required": 1,
 		"reward_xp": 30,
-		"reward_gold": 12,
+		"reward_gold": 15,
+		"rewards": {"affection": {"erin": 5}},
 		"auto_complete": true,
-		"desc": "沿着乡间土路向东北方向前进，抵达伊尔薇亚小镇与镇长艾琳打个招呼。"
+		"desc": "沿着乡间土路向东北方向抵达伊尔薇亚小镇，去广场拜访镇长艾琳。"
 	},
 	"clear_slimes": {
 		"id": "clear_slimes",
@@ -516,6 +526,10 @@ var active_aggro_count: int = 0
 var player_saved_pos: Vector3 = Vector3(0.0, 0.0, 12.0)
 var has_saved_pos: bool = false
 
+# Graphics & user preferences (persisted separately in user://elvia_settings.json)
+var graphics_grass_density: String = "high"
+var graphics_shadows_enabled: bool = true
+
 # Cooldowns tracked centrally for HUD display
 var skill_cooldowns := {"Q": 0.0, "E": 0.0, "G": 0.0, "R": 0.0}
 var skill_max_cooldowns := {"Q": 5.0, "E": 6.0, "G": 16.0, "R": 12.0}
@@ -524,7 +538,62 @@ var skill_max_cooldowns := {"Q": 5.0, "E": 6.0, "G": 16.0, "R": 12.0}
 func _ready() -> void:
 	_load_content_config()
 	_ensure_input_map()
+	load_user_settings()
 	reset_new_game()
+
+
+func load_user_settings() -> void:
+	if not FileAccess.file_exists(SETTINGS_PATH):
+		return
+	var f := FileAccess.open(SETTINGS_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+	var d: Dictionary = parsed
+	var gd := String(d.get("grass_density", "high"))
+	if gd == "high" or gd == "medium" or gd == "low":
+		graphics_grass_density = gd
+	graphics_shadows_enabled = bool(d.get("shadows_enabled", true))
+	if d.has("bgm_enabled"):
+		AudioSynth.set_bgm_enabled(bool(d["bgm_enabled"]))
+	if d.has("muted"):
+		AudioSynth.set_muted(bool(d["muted"]))
+
+
+func save_user_settings() -> bool:
+	var payload := {
+		"grass_density": graphics_grass_density,
+		"shadows_enabled": graphics_shadows_enabled,
+		"bgm_enabled": AudioSynth.bgm_enabled,
+		"muted": AudioSynth.muted
+	}
+	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(payload, "\t"))
+	f.close()
+	return true
+
+
+func set_grass_density(density: String) -> void:
+	if density != "high" and density != "medium" and density != "low":
+		return
+	graphics_grass_density = density
+	save_user_settings()
+	graphics_settings_changed.emit(graphics_grass_density, graphics_shadows_enabled)
+
+
+func set_shadows_enabled(enabled: bool) -> void:
+	graphics_shadows_enabled = enabled
+	save_user_settings()
+	graphics_settings_changed.emit(graphics_grass_density, graphics_shadows_enabled)
+
+
+func request_autosave(reason: String) -> void:
+	autosave_requested.emit(reason)
 
 
 func _load_content_config() -> void:
@@ -616,9 +685,8 @@ func reset_new_game() -> void:
 	for k in skill_cooldowns.keys():
 		skill_cooldowns[k] = 0.0
 
-	# Initial active quests matching GDD
+	# Initial active quest focuses strictly on the cozy town main chain (clear_slimes stays optional on the board!)
 	accept_quest("visit_town", true)
-	accept_quest("clear_slimes", true)
 
 	stats_changed.emit()
 	inventory_changed.emit()
@@ -657,6 +725,20 @@ func get_npc_info(raw_id: String) -> Dictionary:
 func get_npc_display_name(raw_id: String) -> String:
 	var info := get_npc_info(raw_id)
 	return String(info.get("name", raw_id))
+
+
+func get_npc_gift_hint(raw_id: String) -> String:
+	var info := get_npc_info(raw_id)
+	var hint := String(info.get("gift_hint", ""))
+	if hint != "":
+		return hint
+	var prefs: Dictionary = info.get("gift_preferences", {}) if typeof(info.get("gift_preferences", null)) == TYPE_DICTIONARY else {}
+	var loved: Array = prefs.get("loved", []) if typeof(prefs.get("loved", null)) == TYPE_ARRAY else []
+	for iid_v in loved:
+		var iid := String(iid_v)
+		if ITEM_DB.has(iid):
+			return "据说很喜欢「%s」。" % String(ITEM_DB[iid].get("name", iid))
+	return "似乎喜欢新鲜的农园作物或甜莓点心。"
 
 
 # --- 5-Element Counter Rules & Weapon Infusion Slots ---
@@ -1037,7 +1119,7 @@ func add_xp(amount: int) -> void:
 		mp = float(get_max_mp())
 		leveled = true
 		toast_requested.emit(
-			"↑ 升到了 %d 级！生命、攻击增强了" % level,
+			"升级！升到了 %d 级，生命与攻击增强了" % level,
 			"获得 1 天赋点（现剩 %d 点），按 N 打开天赋树" % talent_points,
 			Color(0.98, 0.86, 0.38)
 		)
@@ -1151,7 +1233,7 @@ func chat_with_npc(raw_npc_id: String) -> Dictionary:
 	add_affection(cid, 5)
 	AudioSynth.play_pickup()
 	var dname := get_npc_display_name(cid)
-	toast_requested.emit("与 %s 闲聊" % dname, "好感度 +5（当前 ♡ %d）" % get_affection(cid), Color(0.95, 0.72, 0.78))
+	toast_requested.emit("与 %s 闲聊" % dname, "好感度 +5（当前好感 %d）" % get_affection(cid), Color(0.95, 0.72, 0.78))
 	return {"ok": true, "delta": 5, "affection": get_affection(cid), "line": line}
 
 
@@ -1178,14 +1260,18 @@ func give_gift_to_npc(raw_npc_id: String, item_id: String) -> Dictionary:
 	remove_item(item_id, 1)
 	(daily_social["gifted"] as Dictionary)[cid] = true
 	add_affection(cid, delta)
+	unlock_flag("gifted_any_npc")
+	notify_quest_event("give_gift", "any_npc", 1)
+	notify_quest_event("give_gift", cid, 1)
 
 	var reaction := ""
 	var toast_col := Color(0.95, 0.76, 0.62)
 	match tier:
 		"loved":
 			reaction = "天哪，竟然是「%s」？！这正是我最喜欢的，太谢谢你了！" % item_name
-			toast_col = Color(1.0, 0.80, 0.45)
-			AudioSynth.play_level_up()
+			toast_col = Color(1.0, 0.74, 0.62)
+			AudioSynth.play_loved_gift()
+			loved_gift_given.emit(cid, item_id, reaction)
 		"liked":
 			reaction = "「%s」真不错呀，我会好好收下的，谢谢你的心意！" % item_name
 			toast_col = Color(0.74, 0.94, 0.62)
@@ -1200,7 +1286,7 @@ func give_gift_to_npc(raw_npc_id: String, item_id: String) -> Dictionary:
 			AudioSynth.play_pickup()
 
 	var sign_txt := "+%d" % delta if delta >= 0 else "%d" % delta
-	toast_requested.emit("赠礼：%s → %s（%s）" % [item_name, dname, tier_label], "好感度 %s（当前 ♡ %d）" % [sign_txt, get_affection(cid)], toast_col)
+	toast_requested.emit("赠礼：%s → %s（%s）" % [item_name, dname, tier_label], "好感度 %s（当前好感 %d）" % [sign_txt, get_affection(cid)], toast_col)
 	return {"ok": true, "tier": tier, "label": tier_label, "delta": delta, "affection": get_affection(cid), "line": reaction}
 
 
@@ -1347,20 +1433,40 @@ func feed_well_fox() -> Dictionary:
 		pets_state["deployed"] = true
 		unlock_flag("system_pets")
 		unlock_flag(PET_WIND_FOX_ID)
-		AudioSynth.play_level_up()
+		AudioSynth.play_wind_chime()
 		toast_requested.emit(
-			"收养成功：幼年风铃狐！",
-			"它将随你上下拱桥，扩大拾取范围至 %.1f 米并主动叼回掉落物！" % get_pickup_radius(),
+			"风铃叮当，小狐狸决定跟你回家了！",
+			"幼年风铃狐已随行，拾取范围提升至 %.1f 米并会主动叼回掉落物" % get_pickup_radius(),
 			Color(0.55, 0.96, 0.86)
 		)
+		pet_adopted.emit(PET_WIND_FOX_ID)
 		pet_changed.emit()
 		stats_changed.emit()
+		request_autosave("pet_adopted")
 		return {"ok": true, "feeds": feeds, "adopted": true}
 
 	AudioSynth.play_pickup()
 	toast_requested.emit("喂食幼年风铃狐 (1/2)", "小家伙蹭了蹭你的指尖！再喂 1 颗林间甜莓就能收养它", Color(0.95, 0.78, 0.52))
 	pet_changed.emit()
 	return {"ok": true, "feeds": feeds, "adopted": false}
+
+
+func can_pick_well_berries() -> bool:
+	if not has_pet(PET_WIND_FOX_ID):
+		var need := maxi(0, 2 - get_well_fox_feeds())
+		if get_item_count("berry") < need:
+			return true
+	return int(world_flags.get("well_berries_picked_day", 0)) != day
+
+
+func pick_well_berries() -> bool:
+	if not can_pick_well_berries():
+		return false
+	world_flags["well_berries_picked_day"] = day
+	add_item("berry", 2, true)
+	AudioSynth.play_pickup()
+	toast_requested.emit("在井畔采摘到林间甜莓 ×2", "快去旁边喂给古石井的幼年风铃狐吧！", Color(0.98, 0.62, 0.70))
+	return true
 
 
 func unlock_pet(pet_id: String) -> void:
@@ -1485,32 +1591,38 @@ func harvest_farm_plot(plot_idx: int, silent: bool = false) -> Dictionary:
 	plot["ready"] = false
 
 	add_item(crop_id, qty, true)
+	unlock_flag("farm_harvested_" + crop_id)
+	notify_quest_event("farm_harvest", crop_id, qty)
 	if not silent:
-		AudioSynth.play_coin()
+		AudioSynth.play_harvest_chime()
 		var cname := String(ITEM_DB.get(crop_id, {"name": crop_id}).get("name", crop_id))
-		toast_requested.emit("%d 号田丰收啦！" % (plot_idx + 1), "收获了 %s ×%d" % [cname, qty], Color(0.76, 0.96, 0.48))
+		toast_requested.emit("晨露果香！%d 号田丰收啦" % (plot_idx + 1), "收获了 %s ×%d" % [cname, qty], Color(0.84, 0.96, 0.56))
+		crop_harvested.emit([plot_idx], {crop_id: qty})
 	farm_changed.emit()
 	return {"ok": true, "crop_id": crop_id, "count": qty}
 
 
 func harvest_all_farm_plots() -> int:
 	var harvested_plots := 0
+	var plot_indices: Array = []
 	var summary_counts: Dictionary = {}
 	var limit := mini(farm_plots.size(), get_unlocked_farm_plot_count())
 	for i in limit:
 		var res := harvest_farm_plot(i, true)
 		if bool(res["ok"]):
 			harvested_plots += 1
+			plot_indices.append(i)
 			var cid := String(res["crop_id"])
 			summary_counts[cid] = int(summary_counts.get(cid, 0)) + int(res["count"])
 	if harvested_plots > 0:
-		AudioSynth.play_coin()
+		AudioSynth.play_harvest_chime()
 		var parts: Array[String] = []
 		for cid_v in summary_counts.keys():
 			var cid := String(cid_v)
 			var cname := String(ITEM_DB.get(cid, {"name": cid}).get("name", cid))
 			parts.append("%s ×%d" % [cname, int(summary_counts[cid])])
-		toast_requested.emit("农园一键丰收！", "共收获：" + "、".join(parts), Color(0.76, 0.96, 0.48))
+		toast_requested.emit("晨露果香！农园一键丰收", "共收获：" + "、".join(parts), Color(0.84, 0.96, 0.56))
+		crop_harvested.emit(plot_indices, summary_counts)
 	return harvested_plots
 
 
@@ -1539,6 +1651,8 @@ func bake_sweet_berry_pie() -> bool:
 	remove_item("berry", PIE_RECIPE_BERRIES)
 	spend_gold(PIE_RECIPE_GOLD)
 	add_item("sweet_berry_pie", 1, true)
+	unlock_flag("baked_sweet_berry_pie")
+	notify_quest_event("bake_item", "sweet_berry_pie", 1)
 	AudioSynth.play_level_up()
 	toast_requested.emit("烘焙出炉：暖炉甜莓派 ×1！", "香气扑鼻！食用回 70 HP + 10% 移速，也是莉莉安的最爱礼物", Color(1.0, 0.78, 0.44))
 	return true
@@ -1672,6 +1786,17 @@ func accept_quest(quest_id: String, silent: bool = false) -> bool:
 						if String(plot.get("seed_id", "")) == otgt and (bool(plot.get("watered_today", false)) or int(plot.get("days_grown", 0)) > 0 or bool(plot.get("ready", false))):
 							p = need
 							break
+			elif otype == "farm_harvest":
+				if has_flag("farm_harvested_" + otgt):
+					p = need
+			elif otype == "bake_item":
+				if has_flag("baked_" + otgt):
+					p = need
+			elif otype == "give_gift":
+				if otgt == "any_npc" and has_flag("gifted_any_npc"):
+					p = need
+				elif otgt != "any_npc" and not can_gift_npc_today(otgt):
+					p = need
 			prog_arr.append(p)
 			total += p
 		active_quests[quest_id] = {
@@ -1691,6 +1816,8 @@ func accept_quest(quest_id: String, silent: bool = false) -> bool:
 	if not silent:
 		var prefix := "主线开启" if String(tpl.get("kind", "")) == "main" else "接取委托"
 		toast_requested.emit("%s：%s" % [prefix, String(tpl["title"])], String(tpl["desc"]), Color(0.95, 0.86, 0.56))
+	if is_quest_ready_to_turn_in(quest_id) and bool(tpl.get("auto_complete", false)):
+		complete_quest(quest_id)
 	return true
 
 
@@ -1735,7 +1862,7 @@ func notify_quest_event(ev_type: String, target: String, count: int = 1, extra: 
 				if is_quest_ready_to_turn_in(qid) and bool(tpl.get("auto_complete", false)):
 					to_complete.append(qid)
 		else:
-			if String(tpl.get("target_type", "")) == ev_type and String(tpl.get("target_id", "")) == target:
+			if String(tpl.get("target_type", "")) == ev_type and String(tpl.get("target_id", "")) == norm_target:
 				var q: Dictionary = active_quests[qid]
 				var prev := int(q["progress"])
 				var nxt := mini(int(tpl["required"]), prev + count)
@@ -1757,9 +1884,12 @@ func notify_enemy_killed(enemy_kind: String) -> void:
 
 
 func notify_town_visited() -> void:
-	if active_quests.has("visit_town"):
-		active_quests["visit_town"]["progress"] = 1
-		complete_quest("visit_town")
+	var first_visit := not has_flag("town_visited")
+	unlock_flag("town_visited")
+	if first_visit:
+		if active_quests.has("visit_town"):
+			toast_requested.emit("欢迎抵达伊尔薇亚小镇", "前往广场与镇长艾琳交谈，开启温暖的小镇生活", Color(0.76, 0.94, 0.56))
+		request_autosave("town_entered")
 
 
 func _sync_collect_quests() -> void:
@@ -1841,6 +1971,7 @@ func get_npc_quests(raw_npc_id: String) -> Dictionary:
 
 func _check_unlock_next_quests(emit_toast: bool = true) -> void:
 	var any_new := false
+	var auto_accept_ids: Array[String] = []
 	for qid_v in QUEST_TEMPLATES.keys():
 		var qid := String(qid_v)
 		if active_quests.has(qid) or completed_quests.has(qid) or available_quests.has(qid):
@@ -1861,11 +1992,16 @@ func _check_unlock_next_quests(emit_toast: bool = true) -> void:
 			any_new = true
 			if emit_toast:
 				var tip := String(tpl.get("auto_trigger_toast", ""))
-				if tip != "":
-					var badge := "主线指引" if String(tpl.get("kind", "")) == "main" else "新支线发现"
-					toast_requested.emit("✦ %s：%s" % [badge, String(tpl["title"])], tip, Color(0.55, 0.92, 0.85))
+				if String(tpl.get("kind", "")) == "main":
+					auto_accept_ids.append(qid)
+					if tip != "":
+						toast_requested.emit("主线开启：%s" % String(tpl["title"]), tip, Color(0.55, 0.92, 0.85))
+				elif tip != "":
+					toast_requested.emit("◆ 新支线事件：%s" % String(tpl["title"]), tip, Color(0.55, 0.92, 0.85))
 	if any_new:
 		quests_changed.emit()
+	for qid in auto_accept_ids:
+		accept_quest(qid, true)
 
 
 func complete_quest(quest_id: String) -> bool:
@@ -1942,6 +2078,7 @@ func complete_quest(quest_id: String) -> bool:
 	add_xp(xp_gain)
 	quests_changed.emit()
 	_check_unlock_next_quests(true)
+	request_autosave("quest_complete")
 	return true
 
 
@@ -1964,17 +2101,20 @@ func rest_at_campfire() -> void:
 	if matured > 0:
 		sub += " ｜ 暖阳农园有 %d 块作物已成熟！" % matured
 	toast_requested.emit("在篝火旁安眠至清晨", sub, Color(1.0, 0.84, 0.48))
-	save_game()
+	if autosave_requested.get_connections().is_empty():
+		save_game()
+	else:
+		request_autosave("campfire_rest")
 
 
 func get_formatted_clock() -> String:
 	var h := int(floor(time_hours)) % 24
 	var m := int(floor((time_hours - floor(time_hours)) * 60.0))
-	var icon := "☀"
+	var icon := "晴"
 	if time_hours >= 19.5 or time_hours < 5.5:
-		icon = "🌙"
+		icon = "夜"
 	elif time_hours >= 17.0:
-		icon = "🌅"
+		icon = "暮"
 	return "%s %d日 %02d:%02d" % [icon, day, h, m]
 
 
@@ -2157,6 +2297,26 @@ func load_game() -> bool:
 
 func has_save_file() -> bool:
 	return FileAccess.file_exists(SAVE_PATH)
+
+
+func get_save_summary() -> Dictionary:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return {"exists": false}
+	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if file == null:
+		return {"exists": false}
+	var text := file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {"exists": false}
+	var d: Dictionary = parsed
+	return {
+		"exists": true,
+		"day": int(d.get("day", 1)),
+		"level": int(d.get("level", 1)),
+		"gold": int(d.get("gold", 0))
+	}
 
 
 func _ensure_input_map() -> void:

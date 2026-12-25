@@ -32,6 +32,11 @@ var town_lantern_lights: Array[OmniLight3D] = []
 var mill_windmill_hub: Node3D = null
 var farm_garden_rig: Dictionary = {}
 var well_fox_interactable: Dictionary = {}
+var well_berry_interactable: Dictionary = {}
+var grass_mmi: MultiMeshInstance3D = null
+var wildflower_mmi: MultiMeshInstance3D = null
+var _wildflower_total: int = 0
+var _grass_density: String = "high"
 var campfire_flame: MeshInstance3D
 var campfire_light: OmniLight3D
 var fireflies: GPUParticles3D
@@ -97,6 +102,8 @@ func update_world(delta: float, player_pos: Vector3, camera_pos: Vector3, focus_
 			entry["pos"] = (entry["node"] as Node3D).global_position
 	if not well_fox_interactable.is_empty():
 		well_fox_interactable["enabled"] = not GameState.has_pet(GameState.PET_WIND_FOX_ID)
+	if not well_berry_interactable.is_empty():
+		well_berry_interactable["enabled"] = GameState.can_pick_well_berries()
 
 	# Gentle breeze sway on sprouted & mature crops inside SunnyFarmGarden
 	if not farm_garden_rig.is_empty():
@@ -195,6 +202,29 @@ func sync_farm_visuals() -> void:
 	if farm_garden_rig.is_empty():
 		return
 	StyleFactory.update_farm_garden_visuals(farm_garden_rig, GameState.farm_plots, GameState.get_unlocked_farm_plot_count())
+
+
+func get_farm_plot_world_pos(plot_idx: int) -> Vector3:
+	if not farm_garden_rig.is_empty():
+		var plots_vis: Array = farm_garden_rig.get("plots", [])
+		if plot_idx >= 0 and plot_idx < plots_vis.size():
+			var pv: Dictionary = plots_vis[plot_idx]
+			var rn: Node3D = pv.get("root", null)
+			if rn != null and is_instance_valid(rn):
+				return rn.global_position + Vector3(0.0, 0.65, 0.0)
+	return Vector3(WorldMath.FARM_GARDEN_CENTER.x, WorldMath.TOWN_PLATEAU_Y + 0.65, WorldMath.FARM_GARDEN_CENTER.y)
+
+
+func apply_graphics_settings(grass_density: String, shadows_enabled: bool) -> void:
+	var norm_density := grass_density if (grass_density == "high" or grass_density == "medium" or grass_density == "low") else "high"
+	_grass_density = norm_density
+	if grass_mmi != null and is_instance_valid(grass_mmi):
+		grass_mmi.multimesh = _create_grass_multimesh(norm_density)
+	if wildflower_mmi != null and is_instance_valid(wildflower_mmi) and wildflower_mmi.multimesh != null:
+		var ratio := 1.0 if norm_density == "high" else (0.65 if norm_density == "medium" else 0.35)
+		wildflower_mmi.multimesh.visible_instance_count = maxi(0, roundi(float(_wildflower_total) * ratio))
+	if sun_light != null and is_instance_valid(sun_light):
+		sun_light.shadow_enabled = shadows_enabled
 
 
 func register_well_fox_interactable(fox_node: Node3D) -> void:
@@ -390,20 +420,35 @@ func _make_grass_tuft_mesh() -> ArrayMesh:
 	return st.commit()
 
 
-func _build_wind_grass_sea() -> void:
+var _grass_tuft_mesh: ArrayMesh = null
+
+
+func _create_grass_multimesh(density: String) -> MultiMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261223
-
 	var cols := 124
 	var rows := 112
+	var scl_mult := 1.0
+	if density == "medium":
+		cols = 88
+		rows = 80
+		scl_mult = 1.08
+	elif density == "low":
+		cols = 54
+		rows = 48
+		scl_mult = 1.16
+
 	var patch_w := 34.0
 	var patch_d := 28.0
 	var total := cols * rows
 
+	if _grass_tuft_mesh == null:
+		_grass_tuft_mesh = _make_grass_tuft_mesh()
+
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
-	mm.mesh = _make_grass_tuft_mesh()
+	mm.mesh = _grass_tuft_mesh
 	mm.instance_count = total
 
 	var idx := 0
@@ -413,11 +458,20 @@ func _build_wind_grass_sea() -> void:
 			var base_x := (float(ix) + 0.5) / float(cols) * patch_w - patch_w * 0.5
 			var jx := base_x + rng.randf_range(-0.14, 0.14)
 			var jz := base_z + rng.randf_range(-0.14, 0.14)
-			var scl := rng.randf_range(0.84, 1.24)
+			var scl := rng.randf_range(0.84, 1.24) * scl_mult
 			var yaw := rng.randf_range(0.0, TAU)
 			mm.set_instance_transform(idx, Transform3D.IDENTITY)
 			mm.set_instance_custom_data(idx, Color(jx, jz, scl, yaw))
 			idx += 1
+	return mm
+
+
+func _build_wind_grass_sea() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261224
+	var patch_w := 34.0
+	var patch_d := 28.0
+	var mm := _create_grass_multimesh(_grass_density)
 
 	grass_mat = ShaderMaterial.new()
 	grass_mat.shader = GRASS_SHADER
@@ -432,14 +486,14 @@ func _build_wind_grass_sea() -> void:
 	grass_mat.set_shader_parameter("height_range", WorldMath.HEIGHT_RANGE)
 	grass_mat.set_shader_parameter("cam_focus_xz", WorldMath.START_POS)
 
-	var mmi := MultiMeshInstance3D.new()
-	mmi.name = "WindGrassSea"
-	mmi.multimesh = mm
-	mmi.material_override = grass_mat
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	grass_mmi = MultiMeshInstance3D.new()
+	grass_mmi.name = "WindGrassSea"
+	grass_mmi.multimesh = mm
+	grass_mmi.material_override = grass_mat
+	grass_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Wide custom AABB covers the full 168m x 168m NE-expanded world!
-	mmi.custom_aabb = AABB(Vector3(-80.0, -10.0, -130.0), Vector3(210.0, 30.0, 210.0))
-	add_child(mmi)
+	grass_mmi.custom_aabb = AABB(Vector3(-80.0, -10.0, -130.0), Vector3(210.0, 30.0, 210.0))
+	add_child(grass_mmi)
 
 	# Delicate sunlit meadow wildflowers scattered lightly across wild meadow + town lawn margins
 	var fl_xforms: Array[Transform3D] = []
@@ -462,18 +516,19 @@ func _build_wind_grass_sea() -> void:
 	fl_mesh.radius = 1.0; fl_mesh.height = 1.3; fl_mesh.radial_segments = 5; fl_mesh.rings = 3
 	fl_mm.mesh = fl_mesh
 	fl_mm.instance_count = fl_xforms.size()
+	_wildflower_total = fl_xforms.size()
 	for k in fl_xforms.size():
 		fl_mm.set_instance_transform(k, fl_xforms[k])
 		fl_mm.set_instance_color(k, fl_cols[k])
-	var fl_mmi := MultiMeshInstance3D.new()
-	fl_mmi.name = "MeadowWildflowers"
-	fl_mmi.multimesh = fl_mm
+	wildflower_mmi = MultiMeshInstance3D.new()
+	wildflower_mmi.name = "MeadowWildflowers"
+	wildflower_mmi.multimesh = fl_mm
 	var fl_mat := StandardMaterial3D.new()
 	fl_mat.vertex_color_use_as_albedo = true
 	fl_mat.roughness = 0.95
-	fl_mmi.material_override = fl_mat
-	fl_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(fl_mmi)
+	wildflower_mmi.material_override = fl_mat
+	wildflower_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(wildflower_mmi)
 
 
 func _build_world_boundaries() -> void:
@@ -759,6 +814,24 @@ func _build_elvia_town() -> void:
 	var well_ring := StyleFactory.create_well_flowerbed_ring(3.25)
 	well_ring.position = well_pos
 	props_node.add_child(well_ring)
+
+	# Wellside sweet berry shrub & basket (lets players directly gather 2 sweet berries for adopting Wind-Bell Fox!)
+	var wberry_pos := Vector3(52.4, town_y, -64.4)
+	var wberry := StyleFactory.create_wellside_berry_bush()
+	wberry.name = "WellsideBerryBush"
+	wberry.position = wberry_pos
+	props_node.add_child(wberry)
+	well_berry_interactable = {
+		"id": "well_berries",
+		"kind": "well_berries",
+		"name": "井畔甜莓丛",
+		"prompt": "直接采摘 2 颗甜莓",
+		"pos": wberry_pos,
+		"node": wberry,
+		"radius": 3.4,
+		"enabled": GameState.can_pick_well_berries()
+	}
+	interactables.append(well_berry_interactable)
 
 	var nb_pos := Vector3(57.5, town_y, -77.5)
 	var nb := StyleFactory.create_notice_board()
@@ -1060,9 +1133,9 @@ func _build_town_creek_water(parent: Node3D) -> void:
 
 
 func _build_creek_bank_barriers(parent: Node3D) -> void:
-	## Invisible creek water barriers preventing Player & NPCs from wading into the stream
+	## Invisible creek water barriers preventing Player & NPCs from wading or slipping diagonally into the stream
 	## while leaving BOTH Wood-Stone Arch Bridge crossings 100% open!
-	var pts := _sample_smooth_polyline(WorldMath.CREEK_PATH, 5)
+	var pts := _sample_smooth_polyline(WorldMath.CREEK_PATH, 12)
 	var body := StaticBody3D.new()
 	body.name = "CreekBankBarriers"
 	body.collision_layer = 1 << 3
@@ -1074,18 +1147,18 @@ func _build_creek_bank_barriers(parent: Node3D) -> void:
 		var a: Vector2 = pts[i]
 		var b: Vector2 = pts[i + 1]
 		var mid := (a + b) * 0.5
-		if WorldMath.is_on_any_bridge(mid.x, mid.y, 0.75, 0.85):
+		if WorldMath.is_on_any_bridge(mid.x, mid.y, 0.55, 0.15):
 			continue
 		var seg_vec := b - a
 		var seg_len := seg_vec.length()
-		if seg_len < 0.2:
+		if seg_len < 0.15:
 			continue
 		var yaw := atan2(seg_vec.x, seg_vec.y)
 		var col := CollisionShape3D.new()
 		var bsh := BoxShape3D.new()
-		bsh.size = Vector3(4.2, 2.2, seg_len + 0.35)
+		bsh.size = Vector3(4.8, 3.0, seg_len + 0.45)
 		col.shape = bsh
-		col.position = Vector3(mid.x, 0.65, mid.y)
+		col.position = Vector3(mid.x, 0.75, mid.y)
 		col.rotation.y = yaw
 		body.add_child(col)
 	parent.add_child(body)

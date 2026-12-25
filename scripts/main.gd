@@ -19,16 +19,21 @@ var drops: Array[LootDrop] = []
 var ui_layer: CanvasLayer
 var world_overlay: WorldOverlay
 var hud: HudController
+var title_screen: TitleScreen
 var panels: ModalPanels
 
 var _cam_focus: Vector3 = Vector3.ZERO
 var _cam_zoom: float = 18.5
 var _town_entered_once: bool = false
+var _title_active: bool = false
+var _title_cam_time: float = 0.0
+var _suppress_autosave: bool = false
 var _smoke_test_mode: bool = false
 var _smoke_frames: int = 0
 var _smoke_assertions_done: bool = false
 var _smoke_phys_ticks: int = 0
 var _smoke_arrows: Array[Dictionary] = []
+var _bridge_test_min_y: float = 99.0
 var _capture_dir: String = ""
 var _capture_step: int = 0
 var _capture_arrows: Array[WindArrow] = []
@@ -50,6 +55,9 @@ func _ready() -> void:
 	world_builder.name = "WorldBuilder"
 	add_child(world_builder)
 	world_builder.build_world()
+	world_builder.apply_graphics_settings(GameState.graphics_grass_density, GameState.graphics_shadows_enabled)
+	if not GameState.graphics_settings_changed.is_connected(world_builder.apply_graphics_settings):
+		GameState.graphics_settings_changed.connect(world_builder.apply_graphics_settings)
 
 	# 2. VFX, Projectiles, Enemies & Drops Containers
 	vfx = VfxSpawner.new()
@@ -91,6 +99,14 @@ func _ready() -> void:
 	world_builder.register_well_fox_interactable(pet_companion)
 	if not GameState.pet_changed.is_connected(_on_pet_state_changed):
 		GameState.pet_changed.connect(_on_pet_state_changed)
+	if not GameState.pet_adopted.is_connected(_on_pet_adopted):
+		GameState.pet_adopted.connect(_on_pet_adopted)
+	if not GameState.crop_harvested.is_connected(_on_crop_harvested):
+		GameState.crop_harvested.connect(_on_crop_harvested)
+	if not GameState.loved_gift_given.is_connected(_on_loved_gift_given):
+		GameState.loved_gift_given.connect(_on_loved_gift_given)
+	if not GameState.autosave_requested.is_connected(_on_autosave_requested):
+		GameState.autosave_requested.connect(_on_autosave_requested)
 
 	# 4. 46° Slanted Top-Down Narrow-FOV Camera (34° FOV, crisp Ghibli diorama feel)
 	camera = Camera3D.new()
@@ -106,7 +122,7 @@ func _ready() -> void:
 	# 5. Populate Enemies across all 3 Wild Zones
 	_spawn_world_enemies()
 
-	# 6. Build Full 2D UI Layer (WorldOverlay + 1:1 5-Region HUD + 6 Modals & Town UI)
+	# 6. Build Full 2D UI Layer (WorldOverlay -> HUD -> TitleScreen -> Modals so Settings sits on top)
 	ui_layer = CanvasLayer.new()
 	ui_layer.name = "UILayer"
 	add_child(ui_layer)
@@ -118,49 +134,107 @@ func _ready() -> void:
 	hud.panel_requested.connect(_on_panel_requested)
 	ui_layer.add_child(hud)
 
+	title_screen = TitleScreen.new()
+	title_screen.continue_requested.connect(_on_title_continue)
+	title_screen.new_game_requested.connect(_on_title_new_game)
+	title_screen.settings_requested.connect(_on_title_settings)
+	ui_layer.add_child(title_screen)
+
 	panels = ModalPanels.new()
 	panels.save_game_requested.connect(_on_save_requested)
 	panels.load_game_requested.connect(_on_load_requested)
 	panels.new_game_requested.connect(_on_new_game_requested)
 	panels.pet_interacted.connect(_on_pet_interacted)
+	panels.closed.connect(_on_panel_closed)
 	ui_layer.add_child(panels)
 
-	# Welcome non-blocking tip
-	GameState.toast_requested.emit(
-		"欢迎来到伊尔薇亚暖阳草甸",
-		"WASD 移动 · 鼠标瞄准射击 · 空格跨越花篱 · N 键打开天赋树（已有 1 点）",
-		Color(0.76, 0.94, 0.45)
-	)
+	# Startup mode: Title Screen in normal play; direct entry in automated smoke/capture modes
+	if not _smoke_test_mode and _capture_dir == "":
+		_title_active = true
+		title_screen.visible = true
+		title_screen.refresh_state()
+		hud.visible = false
+		world_overlay.visible = false
+		GameState.time_paused = true
+	else:
+		_title_active = false
+		title_screen.visible = false
+		hud.visible = true
+		world_overlay.visible = true
+		if _capture_dir != "":
+			_suppress_autosave = true
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and not event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			player.set_world_attack_held(false)
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			player.set_world_charge_held(false)
+
+
+func _can_accept_world_mouse(screen_pos: Vector2) -> bool:
+	if _title_active or panels.is_open():
+		return false
+	if hud.is_point_over_hud(screen_pos):
+		return false
+	if get_viewport().gui_get_hovered_control() != null:
+		return false
+	return true
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _title_active:
+		if event.is_action_pressed("ui_pause") and panels.is_open():
+			panels.close_panel()
+			AudioSynth.play_ui_click()
+		return
+
 	if event is InputEventMouseButton and event.pressed:
-		if not panels.is_open():
-			if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+		if _can_accept_world_mouse(event.position):
+			if event.button_index == MOUSE_BUTTON_LEFT:
+				player.set_world_attack_held(true)
+			elif event.button_index == MOUSE_BUTTON_RIGHT:
+				player.trigger_world_charge_press()
+			elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
 				_cam_zoom = maxf(13.5, _cam_zoom - 1.2)
 			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 				_cam_zoom = minf(25.0, _cam_zoom + 1.2)
 
 	if event.is_action_pressed("ui_pause"):
+		player.cancel_combat_inputs()
 		if panels.is_open():
 			panels.close_panel()
 		else:
 			panels.open_panel("settings")
 		AudioSynth.play_ui_click()
 	elif event.is_action_pressed("ui_inventory"):
-		panels.toggle_panel("inventory"); AudioSynth.play_ui_click()
+		player.cancel_combat_inputs(); panels.toggle_panel("inventory"); AudioSynth.play_ui_click()
 	elif event.is_action_pressed("ui_character"):
-		panels.toggle_panel("character"); AudioSynth.play_ui_click()
+		player.cancel_combat_inputs(); panels.toggle_panel("character"); AudioSynth.play_ui_click()
 	elif event.is_action_pressed("ui_map"):
-		panels.toggle_panel("map"); AudioSynth.play_ui_click()
+		player.cancel_combat_inputs(); panels.toggle_panel("map"); AudioSynth.play_ui_click()
 	elif event.is_action_pressed("ui_quests"):
-		panels.toggle_panel("quests"); AudioSynth.play_ui_click()
+		player.cancel_combat_inputs(); panels.toggle_panel("quests"); AudioSynth.play_ui_click()
 	elif event.is_action_pressed("ui_talents"):
-		panels.toggle_panel("talents"); AudioSynth.play_ui_click()
+		player.cancel_combat_inputs(); panels.toggle_panel("talents"); AudioSynth.play_ui_click()
 
 
 func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
+	if _title_active:
+		GameState.time_paused = true
+		_title_cam_time += dt
+		var sway_x := sin(_title_cam_time * 0.22) * 3.5
+		var sway_z := cos(_title_cam_time * 0.16) * 2.2
+		_cam_focus = Vector3(26.0 + sway_x, WorldMath.TOWN_PLATEAU_Y + 0.8, -32.0 + sway_z)
+		var elev_rad := deg_to_rad(36.0)
+		var title_dist := 24.0
+		camera.position = _cam_focus + Vector3(0.0, sin(elev_rad) * title_dist, cos(elev_rad) * title_dist)
+		camera.look_at(_cam_focus, Vector3.UP)
+		world_builder.update_world(dt, player.position, camera.global_position, _cam_focus, true)
+		return
+
 	var blocked := panels.is_open()
 	GameState.time_paused = blocked
 
@@ -168,7 +242,7 @@ func _process(delta: float) -> void:
 		player.update_aim(camera, get_viewport().get_mouse_position())
 	player.step_player(dt, blocked)
 
-	# Check reaching Elvia Town along the country road (completes '去镇上看看'!)
+	# Check reaching Elvia Town along the country road
 	if not _town_entered_once and WorldMath.is_in_town(player.position.x, player.position.z):
 		_town_entered_once = true
 		GameState.notify_town_visited()
@@ -214,7 +288,26 @@ func _process(delta: float) -> void:
 func _physics_process(_delta: float) -> void:
 	if _smoke_test_mode and _smoke_assertions_done and not _smoke_arrows.is_empty():
 		_smoke_phys_ticks += 1
+		# Also drive Hero diagonally (W+D) across BOTH South & North Arch Bridges with real physics!
+		if _smoke_phys_ticks == 1:
+			var sb: Dictionary = WorldMath.BRIDGES[0]
+			var s_start := WorldMath.bridge_local_to_world(sb, 0.0, float(sb["length"]) * 0.5 - 0.5)
+			player.position = Vector3(s_start.x, WorldMath.get_walk_height(s_start.x, s_start.y), s_start.y)
+			_bridge_test_min_y = player.position.y
+		elif _smoke_phys_ticks == 13:
+			var nb: Dictionary = WorldMath.BRIDGES[1]
+			var n_start := WorldMath.bridge_local_to_world(nb, 0.0, float(nb["length"]) * 0.5 - 0.5)
+			player.position = Vector3(n_start.x, WorldMath.get_walk_height(n_start.x, n_start.y), n_start.y)
+		if _smoke_phys_ticks <= 24:
+			var diag_dir := Vector3(1.0, 0.0, -1.0).normalized()
+			player.velocity = diag_dir * 6.5
+			player.move_and_slide()
+			player.position.y = WorldMath.get_walk_height(player.position.x, player.position.z)
+			_bridge_test_min_y = minf(_bridge_test_min_y, player.position.y)
+
 		if _smoke_phys_ticks >= 25:
+			assert(_bridge_test_min_y >= 0.35, "Hero fell toward creek during W+D diagonal bridge walk: min_y=%.2f" % _bridge_test_min_y)
+			print("BRIDGE_GUARDRAILS_VERIFIED min_y=%.2f" % _bridge_test_min_y)
 			for entry in _smoke_arrows:
 				var a: WindArrow = entry["arrow"]
 				var label: String = entry["label"]
@@ -226,6 +319,10 @@ func _physics_process(_delta: float) -> void:
 				assert(a.position.z <= max_z, "Arrow penetrated past obstacle center (%s): z=%.2f > %.2f" % [label, a.position.z, max_z])
 			print("ARROW_COLLISION_VERIFIED count=%d surfaces=stone,foliage,wood" % _smoke_arrows.size())
 			_smoke_arrows.clear()
+			if FileAccess.file_exists(GameState.SAVE_PATH):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(GameState.SAVE_PATH))
+			if FileAccess.file_exists(GameState.SETTINGS_PATH):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(GameState.SETTINGS_PATH))
 			print("SMOKE_TEST_PASSED lv=%d hp=%d mp=%d gold=%d enemies=%d interactables=%d npcs=%d aggro=%d" % [
 				GameState.level, GameState.get_max_hp(), GameState.get_max_mp(), GameState.gold,
 				enemies.size(), world_builder.interactables.size(), world_builder.town_npc_rigs.size(), GameState.active_aggro_count
@@ -365,25 +462,120 @@ func _spawn_loot_drop(world_pos: Vector3, item_id: String, count: int) -> void:
 func _on_player_interact() -> void:
 	if panels.is_open():
 		return
+	player.cancel_combat_inputs()
 	var near := world_builder.get_nearest_interactable(player.position, 3.8)
 	if near.is_empty():
+		return
+	if String(near.get("kind", "")) == "well_berries":
+		if GameState.pick_well_berries():
+			var bpos: Vector3 = near.get("pos", player.position)
+			vfx.spawn_burst(bpos + Vector3(0.0, 0.55, 0.0), Color("#ff88a8"), 12, 2.8, 2.2, 0.85)
+			world_overlay.spawn_floating_text(bpos + Vector3(0.0, 1.3, 0.0), "采摘 林间甜莓 ×2", Color("#ffadc4"), 16, 1.25)
+			world_builder.update_world(0.01, player.position, camera.global_position, _cam_focus, false)
 		return
 	AudioSynth.play_ui_click()
 	panels.open_panel(String(near["kind"]))
 
 
 func _on_panel_requested(panel_id: String) -> void:
+	player.cancel_combat_inputs()
 	panels.toggle_panel(panel_id)
+
+
+func _on_panel_closed() -> void:
+	player.cancel_combat_inputs()
+
+
+func _on_title_continue() -> void:
+	_on_load_requested()
+	_title_active = false
+	title_screen.visible = false
+	hud.visible = true
+	world_overlay.visible = true
+	player.cancel_combat_inputs()
+	_town_entered_once = GameState.has_flag("town_visited") or WorldMath.is_in_town(player.position.x, player.position.z)
+	_cam_focus = player.position + Vector3(0.0, 1.0, 0.0)
+	_update_camera(1.0)
+
+
+func _on_title_new_game() -> void:
+	_on_new_game_requested()
+	_title_active = false
+	title_screen.visible = false
+	hud.visible = true
+	world_overlay.visible = true
+	player.cancel_combat_inputs()
+	_cam_focus = player.position + Vector3(0.0, 1.0, 0.0)
+	_update_camera(1.0)
+	GameState.toast_requested.emit(
+		"欢迎来到伊尔薇亚暖阳草甸",
+		"沿乡间土路向东北进镇见艾琳，开启温暖小镇生活",
+		Color(0.76, 0.94, 0.45)
+	)
+
+
+func _on_title_settings() -> void:
+	panels.open_panel("settings")
 
 
 func _on_save_requested() -> void:
 	if GameState.save_game(player.position):
+		hud.show_autosave_badge()
 		GameState.toast_requested.emit("旅行进度已保存", "已写入本地存档文件", Color(0.68, 0.94, 0.56))
+
+
+func _on_autosave_requested(_reason: String) -> void:
+	if _suppress_autosave:
+		return
+	if GameState.save_game(player.position):
+		hud.show_autosave_badge()
+
+
+func _on_pet_adopted(_pet_id: String) -> void:
+	if panels.is_open() and panels.active_panel == "well_fox":
+		panels.close_panel()
+	if pet_companion != null and is_instance_valid(pet_companion):
+		pet_companion.sync_with_game_state(player.position, false)
+		pet_companion.trigger_happy_reaction(true)
+		vfx.spawn_wind_bell_celebration(pet_companion.global_position)
+		world_overlay.spawn_floating_text(
+			pet_companion.global_position + Vector3(0.0, 1.8, 0.0),
+			"风铃叮当，小狐狸决定跟你回家了！",
+			Color("#7bf5e2"),
+			17,
+			1.6
+		)
+
+
+func _on_crop_harvested(plot_indices: Array, crop_counts: Dictionary) -> void:
+	var has_melon := crop_counts.has("jade_melon")
+	var first_pos := Vector3(WorldMath.FARM_GARDEN_CENTER.x, WorldMath.TOWN_PLATEAU_Y + 0.65, WorldMath.FARM_GARDEN_CENTER.y)
+	for i in plot_indices.size():
+		var ppos := world_builder.get_farm_plot_world_pos(int(plot_indices[i]))
+		if i == 0:
+			first_pos = ppos
+		vfx.spawn_petal_harvest(ppos, has_melon and not crop_counts.has("berry"))
+	var parts: Array[String] = []
+	for cid_v in crop_counts.keys():
+		var cid := String(cid_v)
+		var cname := String(GameState.ITEM_DB.get(cid, {"name": cid}).get("name", cid))
+		parts.append("%s ×%d" % [cname, int(crop_counts[cid])])
+	var label := "晨露果香！收获 " + "、".join(parts) if not parts.is_empty() else "晨露果香！丰收啦"
+	world_overlay.spawn_floating_text(first_pos + Vector3(0.0, 1.3, 0.0), label, Color("#d8ff8a"), 16, 1.5)
+
+
+func _on_loved_gift_given(npc_id: String, _item_id: String, reaction_line: String) -> void:
+	var npc := world_builder.get_town_npc(npc_id)
+	var anchor := npc.global_position if npc != null else player.position
+	vfx.spawn_heart_bloom(anchor)
+	if npc != null and npc.has_method("force_show_bubble"):
+		npc.force_show_bubble(reaction_line)
+	world_overlay.spawn_floating_text(anchor + Vector3(0.0, 2.2, 0.0), "★ 最爱礼物！好感 +20", Color("#ff9eb5"), 17, 1.5)
 
 
 func _on_pet_fetched_loot(item_id: String, count: int, world_pos: Vector3) -> void:
 	var info: Dictionary = GameState.ITEM_DB.get(item_id, {"name": item_id})
-	world_overlay.spawn_floating_text(world_pos, "🦊 叼回 %s ×%d" % [String(info.get("name", item_id)), count], Color("#6ff5df"), 15, 1.15)
+	world_overlay.spawn_floating_text(world_pos, "风铃狐叼回 %s ×%d" % [String(info.get("name", item_id)), count], Color("#6ff5df"), 15, 1.15)
 
 
 func _on_pet_state_changed() -> void:
@@ -402,6 +594,7 @@ func _on_load_requested() -> void:
 		if GameState.has_saved_pos:
 			player.position = GameState.player_saved_pos
 			player.position.y = WorldMath.get_walk_height(player.position.x, player.position.z)
+		_town_entered_once = GameState.has_flag("town_visited") or WorldMath.is_in_town(player.position.x, player.position.z)
 		world_builder.snap_npcs_to_clock(GameState.time_hours)
 		world_builder.sync_farm_visuals()
 		if pet_companion != null and is_instance_valid(pet_companion):
@@ -485,7 +678,10 @@ func _run_smoke_assertions() -> void:
 		assert(panels.is_open() and panels.active_panel == pid, "Panel failed to open: " + pid)
 	panels.close_panel()
 
-	# 5. Simulate killing 5 slimes -> triggers Lv.2 & auto-completes '赶走草甸的史莱姆'
+	# 5. clear_slimes is optional in v0.6.1 (not auto-accepted at New Game); step 4 opening 'mayor' already completed visit_town!
+	assert(not GameState.active_quests.has("clear_slimes"), "clear_slimes must NOT be auto-accepted at New Game in v0.6.1")
+	assert(GameState.completed_quests.has("visit_town"), "Opening mayor modal in step 4 should have completed visit_town")
+	assert(GameState.accept_quest("clear_slimes", true), "Should accept optional clear_slimes commission")
 	for i in 5:
 		GameState.add_xp(14)
 		GameState.notify_enemy_killed("meadow_slime")
@@ -494,10 +690,10 @@ func _run_smoke_assertions() -> void:
 	assert(GameState.get_max_hp() == 106 + (GameState.level - 1) * 16, "HP formula mismatch")
 	assert(GameState.get_max_mp() == 47 + (GameState.level - 1) * 7, "MP formula mismatch")
 
-	# 6. Verify v0.6.0 ContentLoader JSON databases, 5-element multipliers, and elemental combat settlement!
+	# 6. Verify v0.6.1 ContentLoader JSON databases, 5-element multipliers, and elemental combat settlement!
 	assert(GameState.config_loaded, "res://data/elvia_ch1_ch2_config.json failed to load")
 	assert(GameState.ITEM_DB.size() == 20, "Expected 20 merged items (7 base + 13 new), got %d" % GameState.ITEM_DB.size())
-	assert(GameState.QUEST_TEMPLATES.size() == 13, "Expected 13 merged quests (5 base + 8 new), got %d" % GameState.QUEST_TEMPLATES.size())
+	assert(GameState.QUEST_TEMPLATES.size() == 15, "Expected 15 merged quests (5 base + 10 config), got %d" % GameState.QUEST_TEMPLATES.size())
 	assert(GameState.NPC_DB.size() == 6, "Expected 6 NPCs (3 classic + 3 new), got %d" % GameState.NPC_DB.size())
 	assert(GameState.MONSTER_DB.size() == 6, "Expected 6 elemental monsters from config, got %d" % GameState.MONSTER_DB.size())
 
@@ -527,7 +723,7 @@ func _run_smoke_assertions() -> void:
 	assert(is_equal_approx(hp_before - test_slime.hp, 12.0), "Wood attack vs Wood thorn_slime should deal 12 dmg (0.6x), dealt %.1f" % (hp_before - test_slime.hp))
 	test_slime.queue_free()
 
-	# 7. Verify Ch1 Story Trigger Chain: clear_woodland_boss -> ch1_crystal_mystery -> Selena turn-in -> Ch1 side quests!
+	# 7. Verify Ch1 Story Trigger Chain: clear_woodland_boss -> ch1_crystal_mystery -> Selena turn-in -> ch1_highland_scout!
 	assert(GameState.accept_quest("clear_woodland_boss", true), "Should accept clear_woodland_boss")
 	GameState.notify_enemy_killed("hornet_queen")
 	assert(GameState.completed_quests.has("clear_woodland_boss"), "clear_woodland_boss should auto-complete on hornet_queen kill")
@@ -539,8 +735,7 @@ func _run_smoke_assertions() -> void:
 	assert(GameState.complete_quest("ch1_crystal_mystery"), "Should complete ch1_crystal_mystery")
 	assert(GameState.get_affection("selena") == 15, "Selena affection should be +15")
 	assert(GameState.has_flag("npc_selena"), "npc_selena flag should be unlocked")
-	assert(GameState.available_quests.has("ch1_mill_reopen"), "ch1_mill_reopen should unlock after ch1_crystal_mystery")
-	assert(GameState.available_quests.has("ch1_well_companion"), "ch1_well_companion should unlock after ch1_crystal_mystery")
+	assert(GameState.available_quests.has("ch1_highland_scout"), "ch1_highland_scout should unlock after ch1_crystal_mystery")
 
 	# 8. Verify Elemental Gem Forging + Reusable Weapon Infusion Slots + v2 Save/Load + v0.5.0 Legacy Save Compatibility!
 	GameState.add_item("wind_core", 1, false)
@@ -670,6 +865,7 @@ func _run_smoke_assertions() -> void:
 
 	# 9b. Verify Stage-2 MVP: 6-Plot Farming + Well Fox (anti-double-consume & fetch) + 6-NPC Social/Gift/Key-Item Block + Save Compat!
 	_run_mvp2_smoke_assertions()
+	_run_v061_smoke_assertions()
 
 	# 10. Launch 3 physics-raycast arrows straight into Boulder (stone), Hedge (foliage), and Tree (wood)!
 	# Verified in _physics_process after 25 physics ticks!
@@ -703,31 +899,36 @@ func _run_mvp2_smoke_assertions() -> void:
 	assert(GameState.gold == gold_before - 15 - 28, "Seed shop gold deduction mismatch")
 	assert(not GameState.plant_farm_plot(1, "sweet_berry_seed"), "Locked plot 2 must reject planting before ch1_mill_reopen")
 
-	# Plant & water Plot 1 -> natural midnight rollover -> water again -> campfire rest rollover -> harvest!
+	# Plant & water sweet_berry_seed in Plot 1 -> natural midnight rollover matures in 1 day (3~4 berries)!
 	assert(GameState.plant_farm_plot(0, "sweet_berry_seed"), "Should plant sweet_berry_seed in Plot 1")
 	assert(GameState.water_farm_plot(0), "Should water Plot 1")
 	assert(String(world_builder.farm_garden_rig["plot_states"][0]) == "wet_soil", "Plot 1 3D state should be wet_soil")
 
-	# Natural midnight 24:00 rollover via GameState._process
 	var day_start := GameState.day
 	GameState.time_paused = false
 	GameState.time_hours = 23.995
 	GameState._process(0.5)
 	assert(GameState.day == day_start + 1, "Natural 24:00 rollover should increment day")
 	assert(int(GameState.farm_plots[0]["days_grown"]) == 1 and not bool(GameState.farm_plots[0]["watered_today"]), "Natural rollover should advance watered crop & clear watered_today")
-	assert(String(world_builder.farm_garden_rig["plot_states"][0]) == "sprout_berry", "Plot 1 3D state should be sprout_berry after Day 1")
-
-	# Water again & rest at campfire (unified rollover)
-	assert(GameState.water_farm_plot(0), "Should water Plot 1 on Day 2")
-	GameState.rest_at_campfire()
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(GameState.SAVE_PATH))
-	assert(GameState.day == day_start + 2 and is_equal_approx(GameState.time_hours, 7.0), "Campfire rest should advance day to 07:00")
-	assert(bool(GameState.farm_plots[0]["ready"]), "Sweet berry should be ready after 2 watered mornings")
-	assert(String(world_builder.farm_garden_rig["plot_states"][0]) == "mature_berry", "Plot 1 3D state should be mature_berry")
+	assert(bool(GameState.farm_plots[0]["ready"]), "Sweet berry should mature in 1 watered day in v0.6.1")
+	assert(String(world_builder.farm_garden_rig["plot_states"][0]) == "mature_berry", "Plot 1 3D state should be mature_berry after Day 1")
 
 	var hres := GameState.harvest_farm_plot(0)
-	assert(bool(hres["ok"]) and String(hres["crop_id"]) == "berry" and int(hres["count"]) >= 2 and int(hres["count"]) <= 3, "Sweet berry harvest yield mismatch")
+	assert(bool(hres["ok"]) and String(hres["crop_id"]) == "berry" and int(hres["count"]) >= 3 and int(hres["count"]) <= 4, "Sweet berry harvest yield should be 3..4")
 	assert(String(world_builder.farm_garden_rig["plot_states"][0]) == "empty", "Plot 1 should return to empty after harvest")
+
+	# Plant & water jade_melon_seed -> campfire rest rollover advances to sprout_melon (unified rollover)
+	assert(GameState.plant_farm_plot(0, "jade_melon_seed"), "Should plant jade_melon_seed in Plot 1")
+	assert(GameState.water_farm_plot(0), "Should water jade_melon_seed in Plot 1")
+	GameState.rest_at_campfire()
+	if FileAccess.file_exists(GameState.SAVE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(GameState.SAVE_PATH))
+	assert(GameState.day == day_start + 2 and is_equal_approx(GameState.time_hours, 7.0), "Campfire rest should advance day to 07:00")
+	assert(int(GameState.farm_plots[0]["days_grown"]) == 1 and not bool(GameState.farm_plots[0]["ready"]), "Jade melon should be sprouting after 1 day")
+	assert(String(world_builder.farm_garden_rig["plot_states"][0]) == "sprout_melon", "Plot 1 3D state should be sprout_melon")
+	# Reset Plot 1 cleanly for the 6-plot unlock test below
+	GameState.farm_plots[0] = {"plot_id": 0, "seed_id": "", "days_grown": 0, "watered_today": false, "ready": false}
+	world_builder.sync_farm_visuals()
 
 	# Sweet Berry Pie baking & speed buff check
 	GameState.add_item("berry", 3, false)
@@ -739,12 +940,11 @@ func _run_mvp2_smoke_assertions() -> void:
 	assert(GameState.hp >= 105.0 and GameState.get_move_speed_mult() > 1.05, "Sweet berry pie should heal 70 HP and grant +10% move speed")
 
 	# Complete ch1_mill_reopen -> unlocks all 6 plots + test water_all_farm_plots + jade_melon 3D mature visual!
-	GameState.completed_quests["clear_woodland_boss"] = true
-	GameState.completed_quests["ch1_crystal_mystery"] = true
+	GameState.completed_quests["cozy_pie_and_gift"] = true
 	assert(GameState.accept_quest("ch1_mill_reopen", true), "Should accept ch1_mill_reopen")
 	GameState.add_item("wood_branch", 4, false)
 	GameState.add_item("ore_chunk", 3, false)
-	assert(GameState.is_quest_ready_to_turn_in("ch1_mill_reopen"), "ch1_mill_reopen should be ready with wood/ore + watered sweet_berry_seed")
+	assert(GameState.is_quest_ready_to_turn_in("ch1_mill_reopen"), "ch1_mill_reopen should be ready with wood/ore")
 	assert(GameState.complete_quest("ch1_mill_reopen"), "Should complete ch1_mill_reopen")
 	assert(GameState.get_unlocked_farm_plot_count() == 6, "All 6 farm plots must unlock after ch1_mill_reopen")
 	assert(GameState.plant_farm_plot(1, "jade_melon_seed") and GameState.plant_farm_plot(2, "sweet_berry_seed"), "Should plant unlocked plots 2 & 3")
@@ -755,7 +955,7 @@ func _run_mvp2_smoke_assertions() -> void:
 	assert(bool(GameState.farm_plots[1]["ready"]) and String(world_builder.farm_garden_rig["plot_states"][1]) == "mature_melon", "Jade melon should mature in 3 days with mature_melon 3D visual")
 
 	# === B. Pet Companion MVP: Well Fox Visible at Start, Anti-Double-Consume (Both Orders!), Arch Bridge Follow & Active Fetch ===
-	# Order 1: Adopt at Well FIRST (exact 2 berries -> 0 left), THEN accept & complete ch1_well_companion!
+	# Order 1: Adopt at Well FIRST (exact 2 berries -> 0 left), THEN accept ch1_well_companion (auto_complete: true!)
 	GameState.reset_new_game()
 	pet_companion.sync_with_game_state(player.position, true)
 	world_builder.update_world(0.05, player.position, camera.global_position, _cam_focus, false)
@@ -774,23 +974,21 @@ func _run_mvp2_smoke_assertions() -> void:
 	var well_after := world_builder.get_nearest_interactable(Vector3(PetCompanion.WELL_POS_XZ.x, WorldMath.TOWN_PLATEAU_Y, PetCompanion.WELL_POS_XZ.y), 2.0)
 	assert(String(well_after.get("kind", "")) != "well_fox", "Well fox interactable must disable after adoption")
 
-	# Now accept ch1_well_companion AFTER adoption with 0 berries in bag -> auto 2/2 ready & complete with NO double-consume!
-	GameState.completed_quests["ch1_crystal_mystery"] = true
+	# Accept ch1_well_companion AFTER adoption with 0 berries -> auto-completes with NO double-consume!
+	GameState.completed_quests["visit_town"] = true
 	assert(GameState.accept_quest("ch1_well_companion", true), "Should accept ch1_well_companion after adoption")
-	assert(int(GameState.active_quests["ch1_well_companion"]["progress"]) == 2, "Adopted fox must auto-mark ch1_well_companion 2/2")
-	assert(GameState.is_quest_ready_to_turn_in("ch1_well_companion"), "ch1_well_companion must be ready to turn in with 0 berries")
-	assert(GameState.complete_quest("ch1_well_companion"), "ch1_well_companion must complete without double-consuming berries")
-	assert(GameState.get_item_count("pet_treat_berry") == 2 and GameState.get_affection("freya") == 20, "ch1_well_companion rewards mismatch")
+	assert(GameState.completed_quests.has("ch1_well_companion"), "Adopted fox must auto-complete ch1_well_companion without double-consume")
+	assert(GameState.get_item_count("berry") == 0, "ch1_well_companion must not double-consume berries")
+	assert(GameState.get_item_count("sweet_berry_seed") == 2 and GameState.get_item_count("pet_treat_berry") == 2 and GameState.get_affection("freya") == 15, "ch1_well_companion rewards mismatch")
 
-	# Order 2: Accept ch1_well_companion FIRST, THEN feed exact 2 berries -> ready & complete with 0 berries!
+	# Order 2: Accept ch1_well_companion FIRST, THEN feed exact 2 berries -> auto-completes with 0 berries!
 	GameState.reset_new_game()
 	pet_companion.sync_with_game_state(player.position, true)
-	GameState.completed_quests["ch1_crystal_mystery"] = true
+	GameState.completed_quests["visit_town"] = true
 	assert(GameState.accept_quest("ch1_well_companion", true), "Should accept ch1_well_companion before feeding")
 	GameState.add_item("berry", 2, false)
 	assert(bool(GameState.feed_well_fox()["ok"]) and bool(GameState.feed_well_fox()["adopted"]), "Feeding 2 berries should advance quest and adopt")
-	assert(GameState.get_item_count("berry") == 0 and GameState.is_quest_ready_to_turn_in("ch1_well_companion"), "Quest must be turn-in ready when berries reach 0")
-	assert(GameState.complete_quest("ch1_well_companion"), "Quest turn-in must not double-consume berries")
+	assert(GameState.get_item_count("berry") == 0 and GameState.completed_quests.has("ch1_well_companion"), "Quest must auto-complete when berries reach 0")
 
 	# Pet care (daily pet +5, feed treat +15, buy treat 18g) & deploy/rest pickup radius toggle
 	var r_deployed := GameState.get_pickup_radius()
@@ -938,6 +1136,184 @@ func _run_mvp2_smoke_assertions() -> void:
 	pet_companion.sync_with_game_state(player.position, true)
 	world_builder.sync_farm_visuals()
 	print("MVP2_VERIFIED farm_6plots=ok well_fox_no_double_consume=ok pet_bridge_y=%.2f pet_fetch=ok social_6npcs=ok key_item_blocked=ok legacy_compat=ok" % pet_bridge_peak_y)
+
+
+func _run_v061_smoke_assertions() -> void:
+	# 1. Title Screen state & live autosaves (town entry, quest complete, pet adoption)
+	var save_abs := ProjectSettings.globalize_path(GameState.SAVE_PATH)
+	var cfg_abs := ProjectSettings.globalize_path(GameState.SETTINGS_PATH)
+	if FileAccess.file_exists(GameState.SAVE_PATH):
+		DirAccess.remove_absolute(save_abs)
+	GameState.reset_new_game()
+	player.position = Vector3(46.0, WorldMath.get_walk_height(46.0, -70.0), -70.0)
+	title_screen.refresh_state()
+	assert(not GameState.has_save_file() and title_screen._continue_btn.disabled, "Title Continue should be disabled when no save exists")
+
+	GameState.notify_town_visited()
+	assert(GameState.has_save_file() and bool(GameState.get_save_summary().get("exists", false)), "Town entry must trigger autosave")
+	assert(GameState.load_game() and GameState.player_saved_pos.distance_to(player.position) < 0.1, "Autosave must store live player.position")
+
+	DirAccess.remove_absolute(save_abs)
+	assert(GameState.notify_quest_event("talk", "mayor"), "Talking to Erin/mayor should complete visit_town")
+	assert(GameState.completed_quests.has("visit_town") and GameState.has_save_file(), "Quest completion must trigger autosave")
+
+	DirAccess.remove_absolute(save_abs)
+	assert(GameState.can_pick_well_berries() and GameState.pick_well_berries(), "Wellside starter berries must be pickable")
+	assert(bool(GameState.feed_well_fox()["ok"]) and bool(GameState.feed_well_fox()["adopted"]), "Feeding 2 well berries must adopt Wind-Bell Fox")
+	assert(GameState.has_save_file(), "Pet adoption must trigger autosave")
+	title_screen.refresh_state()
+	assert(not title_screen._continue_btn.disabled, "Title Continue should enable once autosave exists")
+
+	# 2. HUD & modal mouse blocking (clicking bottom-right map button or minimap must NOT fire arrow/attack)
+	hud.visible = true
+	_title_active = false
+	panels.close_panel()
+	player.cancel_combat_inputs()
+	var map_rect := hud.get_system_button_rect("map")
+	assert(map_rect.size.x > 10.0 and map_rect.size.y > 10.0, "Map HUD button rect should be valid")
+	assert(hud.is_point_over_hud(map_rect.get_center()), "is_point_over_hud must detect bottom-right map button")
+	var mm_rect := hud.minimap.get_global_rect()
+	assert(hud.is_point_over_hud(mm_rect.position + mm_rect.size * 0.5), "is_point_over_hud must detect minimap circle")
+
+	var ev_map := InputEventMouseButton.new()
+	ev_map.button_index = MOUSE_BUTTON_LEFT
+	ev_map.pressed = true
+	ev_map.position = map_rect.get_center()
+	_unhandled_input(ev_map)
+	assert(not player._world_attack_held, "Clicking map HUD button must NOT trigger world attack")
+
+	panels.open_panel("settings")
+	var ev_mid := InputEventMouseButton.new()
+	ev_mid.button_index = MOUSE_BUTTON_LEFT
+	ev_mid.pressed = true
+	ev_mid.position = Vector2(640.0, 360.0)
+	_unhandled_input(ev_mid)
+	assert(not player._world_attack_held, "Clicking while modal open must NOT trigger world attack")
+	panels.close_panel()
+
+	_unhandled_input(ev_mid)
+	assert(player._world_attack_held, "Clicking open world center must engage world attack")
+	player.cancel_combat_inputs()
+
+	# 3. Responsive 640x360 Title Screen & Modal Panel bounds verification
+	var orig_root_sz := get_tree().root.size
+	get_tree().root.size = Vector2i(640, 360)
+	title_screen.size = Vector2(640.0, 360.0)
+	title_screen._sync_card_layout()
+	var t_rect := title_screen.get_card_rect()
+	assert(t_rect.size.x <= 640.5 and t_rect.size.y <= 360.5, "Title card overflowed 640x360: %s" % str(t_rect))
+	panels.size = Vector2(640.0, 360.0)
+	panels._sync_window_bounds()
+	for pid in ["settings", "talents", "farm", "lilian", "map", "character", "board", "shop"]:
+		panels.open_panel(pid)
+		var wr := panels.get_window_rect()
+		assert(wr.size.x <= 640.5 and wr.size.y <= 360.5, "Panel %s overflowed 640x360: %s" % [pid, str(wr)])
+		var btns := panels.get_visible_buttons()
+		assert(btns.size() >= 1, "Panel %s should expose at least one visible button at 640x360" % pid)
+		var close_ok := false
+		for b in btns:
+			if b.text.contains("关闭"):
+				var br := b.get_global_rect()
+				close_ok = br.position.x >= wr.position.x - 2.0 and br.end.x <= wr.end.x + 2.0 and br.end.y <= wr.end.y + 2.0
+				break
+		assert(close_ok, "Header close button must fit inside 640x360 window rect for panel: %s (wr=%s)" % [pid, str(wr)])
+	panels.close_panel()
+	get_tree().root.size = orig_root_sz
+	panels.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	title_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panels._sync_window_bounds()
+	title_screen._sync_card_layout()
+
+	# 4. Full 5-Step Cozy Main Quest Walkthrough
+	GameState.reset_new_game()
+	assert(GameState.active_quests.has("visit_town") and not GameState.active_quests.has("clear_slimes"), "New Game should track visit_town only, not clear_slimes")
+	assert(GameState.notify_quest_event("talk", "mayor"), "Step 1: Erin talk should complete visit_town")
+	assert(GameState.completed_quests.has("visit_town") and GameState.active_quests.has("ch1_well_companion"), "Step 1->2 transition mismatch")
+	assert(GameState.can_pick_well_berries() and GameState.pick_well_berries(), "Step 2: Pick 2 wellside berries")
+	assert(bool(GameState.feed_well_fox()["ok"]) and bool(GameState.feed_well_fox()["adopted"]), "Step 2: Adopt fox with 2 well berries")
+	assert(GameState.completed_quests.has("ch1_well_companion") and GameState.active_quests.has("cozy_first_harvest"), "Step 2->3 transition mismatch")
+	assert(GameState.get_item_count("sweet_berry_seed") >= 2, "Step 2 reward should include 2 sweet_berry_seed")
+	assert(GameState.plant_farm_plot(0, "sweet_berry_seed") and GameState.water_farm_plot(0), "Step 3: Plant & water Plot 1")
+	GameState.rest_at_campfire()
+	var step3_h := GameState.harvest_farm_plot(0)
+	assert(bool(step3_h["ok"]) and int(step3_h["count"]) >= 3, "Step 3: 1-day sweet berry should yield >= 3 berries for pie")
+	assert(GameState.completed_quests.has("cozy_first_harvest") and GameState.active_quests.has("cozy_pie_and_gift"), "Step 3->4 transition mismatch")
+	GameState.add_gold(10)
+	assert(GameState.bake_sweet_berry_pie(), "Step 4: Bake sweet_berry_pie")
+	var gift_res := GameState.give_gift_to_npc("lilian", "sweet_berry_pie")
+	assert(bool(gift_res["ok"]) and String(gift_res["tier"]) == "loved", "Step 4: Lilian should love sweet_berry_pie")
+	assert(GameState.completed_quests.has("cozy_pie_and_gift") and GameState.active_quests.has("ch1_mill_reopen"), "Step 4->5 transition mismatch")
+	GameState.add_item("wood_branch", 3, false)
+	GameState.add_item("ore_chunk", 2, false)
+	assert(GameState.complete_quest("ch1_mill_reopen") and GameState.get_unlocked_farm_plot_count() == 6, "Step 5: Repairing windmill should unlock all 6 plots")
+
+	# 5. NPC Gift Hints & Obtainable Loved Gifts + High-Price (>= 14g) 2-Click Confirmation
+	for nid in GameState.ALL_TOWN_NPC_IDS:
+		assert(GameState.get_npc_gift_hint(nid).strip_edges() != "", "NPC %s missing gift_hint" % nid)
+		var info := GameState.get_npc_info(nid)
+		var prefs: Dictionary = info.get("gift_preferences", {})
+		var has_valid_loved := false
+		for lid_v in prefs.get("loved", []):
+			var lid := String(lid_v)
+			if GameState.ITEM_DB.has(lid) and GameState.is_item_giftable(lid):
+				has_valid_loved = true
+				break
+		assert(has_valid_loved, "NPC %s has no obtainable giftable loved item in ITEM_DB" % nid)
+
+	GameState.gold = 100
+	var melon_before := GameState.get_item_count("jade_melon_seed")
+	panels.open_panel("lilian")
+	var buy14_btn: Button = null
+	for b in panels.get_visible_buttons():
+		if b.text == "买 1 粒 (14币)":
+			buy14_btn = b
+			break
+	assert(buy14_btn != null, "Expected '买 1 粒 (14币)' button in Lilian panel")
+	buy14_btn.pressed.emit()
+	assert(GameState.gold == 100 and panels._pending_purchase_key == "buy_melon_seed_1", "First click on 14g seed must ask confirmation without spending gold")
+	var confirm_btn: Button = null
+	for b in panels.get_visible_buttons():
+		if b.text == "再点确认 (-14币)":
+			confirm_btn = b
+			break
+	assert(confirm_btn != null, "Expected '再点确认 (-14币)' button after first click")
+	confirm_btn.pressed.emit()
+	assert(GameState.gold == 86 and GameState.get_item_count("jade_melon_seed") == melon_before + 1, "Second click should purchase jade_melon_seed for 14g")
+	panels.close_panel()
+
+	# 6. Grass Density & Shadows Settings + Persistence
+	GameState.set_grass_density("high")
+	var cnt_high := world_builder.grass_mmi.multimesh.instance_count
+	GameState.set_grass_density("medium")
+	var cnt_med := world_builder.grass_mmi.multimesh.instance_count
+	GameState.set_grass_density("low")
+	var cnt_low := world_builder.grass_mmi.multimesh.instance_count
+	assert(cnt_high > cnt_med and cnt_med > cnt_low and cnt_low > 0, "Grass density counts invalid: high=%d med=%d low=%d" % [cnt_high, cnt_med, cnt_low])
+	GameState.set_shadows_enabled(false)
+	assert(not world_builder.sun_light.shadow_enabled, "Shadows toggle OFF failed")
+	GameState.set_shadows_enabled(true)
+	assert(world_builder.sun_light.shadow_enabled, "Shadows toggle ON failed")
+	GameState.graphics_grass_density = "high"
+	GameState.graphics_shadows_enabled = false
+	GameState.load_user_settings()
+	assert(GameState.graphics_grass_density == "low" and GameState.graphics_shadows_enabled, "elvia_settings.json failed to restore persisted graphics settings")
+	GameState.set_grass_density("high")
+	GameState.set_shadows_enabled(true)
+	if FileAccess.file_exists(GameState.SAVE_PATH):
+		DirAccess.remove_absolute(save_abs)
+	if FileAccess.file_exists(GameState.SETTINGS_PATH):
+		DirAccess.remove_absolute(cfg_abs)
+
+	# 7. Positive feedback VFX & SFX smoke calls
+	vfx.spawn_wind_bell_celebration(pet_companion.global_position)
+	vfx.spawn_petal_harvest(world_builder.get_farm_plot_world_pos(0), false)
+	vfx.spawn_heart_bloom(player.position)
+	AudioSynth.play_wind_chime()
+	AudioSynth.play_harvest_chime()
+	AudioSynth.play_loved_gift()
+	vfx._process(0.1)
+
+	print("V061_COZY_VERIFIED title=ok hud_gate=ok modal_640x360=ok cozy_chain=5steps confirm_14g=ok gfx_settings=ok feedback=ok")
 
 
 func _reset_vfx_for_capture() -> void:
@@ -1088,7 +1464,7 @@ func _step_visual_capture() -> void:
 		pet_companion._animate_fox(0.08)
 		pet_companion.capture_freeze = true
 		carry_drop.position = pet_companion.get_mouth_world_pos()
-		world_overlay.spawn_floating_text(pet_companion.position + Vector3(0.0, 1.55, 0.0), "🦊 风铃狐主动叼回！", Color("#6ff5df"), 16, 2.0)
+		world_overlay.spawn_floating_text(pet_companion.position + Vector3(0.0, 1.55, 0.0), "风铃狐主动叼回！", Color("#6ff5df"), 16, 2.0)
 
 		_cam_zoom = 13.8
 		_cam_focus = Vector3(49.8, town_y + 1.0, -42.2)
@@ -1109,9 +1485,10 @@ func _step_visual_capture() -> void:
 		panels.open_panel("lilian")
 		panels.set_social_feedback(
 			"lilian",
-			"🎁 赠礼反馈（最爱 +20 好感）｜ 关键道具/任务物品/灵石已严格过滤保护",
+			"★ 赠礼反馈（最爱 +20 好感）｜ 关键道具/任务物品/灵石已严格过滤保护",
 			String(g_res.get("line", "天哪，竟然是「暖炉甜莓派」？！这正是我最喜欢的，太谢谢你了！")),
-			Color("#fff3cf")
+			Color("#fff1df"),
+			true
 		)
 		panels._rebuild()
 	elif _capture_step == 10:

@@ -60,8 +60,12 @@ func _release_fetch_target() -> void:
 	fetch_target = null
 
 
-func trigger_happy_reaction() -> void:
-	_happy_hop = 0.42
+var _celebrate_mode: bool = false
+
+
+func trigger_happy_reaction(celebrate: bool = false) -> void:
+	_celebrate_mode = celebrate
+	_happy_hop = 0.85 if celebrate else 0.42
 
 
 func get_mouth_world_pos() -> Vector3:
@@ -249,7 +253,11 @@ func _animate_fox(delta: float) -> void:
 
 	var hop_y := 0.0
 	if _happy_hop > 0.0:
-		hop_y += sin((_happy_hop / 0.42) * PI) * 0.28
+		if _celebrate_mode:
+			var t := clampf(1.0 - _happy_hop / 0.85, 0.0, 1.0)
+			hop_y += absf(sin(t * PI * 2.0)) * 0.40
+		else:
+			hop_y += sin((_happy_hop / 0.42) * PI) * 0.28
 
 	if _is_moving:
 		_run_cycle += delta * (15.5 if mode != Mode.FOLLOWING else 12.5)
